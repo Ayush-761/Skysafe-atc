@@ -1,0 +1,89 @@
+{
+  "name": "SkySafe International (KSKY)",
+  "code": "KSKY",
+  "viewBox": { "width": 1000, "height": 600 },
+  "runways": [
+    {
+      "runway_id": "RWY-09L",
+      "name": "Runway 09L (North Outer)",
+      "status": "Available",
+      "x1": 220, "y1": 125,
+      "x2": 720, "y2": 125,
+      "heading": 90,
+      "hold_short": { "id": "HOLD-SHORT-09L", "x": 210, "y": 160 },
+      "exit": { "id": "RWY-09L-EXIT", "x": 765, "y": 195 }
+    },
+    {
+      "runway_id": "RWY-09R",
+      "name": "Runway 09R (North Inner)",
+      "status": "Available",
+      "x1": 250, "y1": 195,
+      "x2": 750, "y2": 195,
+      "heading": 90,
+      "hold_short": { "id": "HOLD-SHORT-09R", "x": 250, "y": 225 },
+      "exit": { "id": "RWY-09R-END", "x": 750, "y": 195 }
+    },
+    {
+      "runway_id": "RWY-27L",
+      "name": "Runway 27L (South Inner)",
+      "status": "Available",
+      "x1": 750, "y1": 445,
+      "x2": 250, "y2": 445,
+      "heading": 270,
+      "hold_short": { "id": "HOLD-SHORT-27L", "x": 750, "y": 415 },
+      "exit": { "id": "RWY-27L-END", "x": 250, "y": 445 }
+    },
+    {
+      "runway_id": "RWY-27R",
+      "name": "Runway 27R (South Outer)",
+      "status": "Available",
+      "x1": 780, "y1": 515,
+      "x2": 280, "y2": 515,
+      "heading": 270,
+      "hold_short": { "id": "HOLD-SHORT-27R", "x": 790, "y": 480 },
+      "exit": { "id": "RWY-27R-EXIT", "x": 235, "y": 445 }
+    }
+  ],
+  "taxiways": [
+    { "id": "TAXIWAY-A", "x": 500, "y": 255, "path": "M 250 255 L 750 255" },
+    { "id": "TAXIWAY-B", "x": 500, "y": 385, "path": "M 250 385 L 750 385" },
+    { "id": "TWY-CROSS-W", "x": 250, "y": 320, "path": "M 250 255 L 250 385" },
+    { "id": "TWY-CROSS-E", "x": 750, "y": 320, "path": "M 750 255 L 750 385" },
+    { "id": "DEP-QUEUE-LANE", "x": 150, "y": 385, "path": "M 250 385 L 55 385 L 55 265 L 175 265" }
+  ],
+  "terminal": { "id": "TERMINAL-A", "x": 265, "y": 274, "width": 470, "height": 24 },
+  "stands": [
+    { "id": "STAND-1", "x": 290, "y": 328 },
+    { "id": "STAND-2", "x": 350, "y": 328 },
+    { "id": "STAND-3", "x": 410, "y": 328 },
+    { "id": "STAND-4", "x": 470, "y": 328 },
+    { "id": "STAND-5", "x": 530, "y": 328 },
+    { "id": "STAND-6", "x": 590, "y": 328 },
+    { "id": "STAND-7", "x": 650, "y": 328 },
+    { "id": "STAND-8", "x": 710, "y": 328 }
+  ],
+  "departure_queue_slots": [
+    { "id": "DEP-Q-1", "x": 230, "y": 385 },
+    { "id": "DEP-Q-2", "x": 195, "y": 385 },
+    { "id": "DEP-Q-3", "x": 160, "y": 385 },
+    { "id": "DEP-Q-4", "x": 125, "y": 385 },
+    { "id": "DEP-Q-5", "x": 90, "y": 385 },
+    { "id": "DEP-Q-6", "x": 55, "y": 385 },
+    { "id": "DEP-Q-7", "x": 55, "y": 345 },
+    { "id": "DEP-Q-8", "x": 55, "y": 305 },
+    { "id": "DEP-OVERFLOW-1", "x": 55, "y": 265 },
+    { "id": "DEP-OVERFLOW-2", "x": 95, "y": 265 },
+    { "id": "DEP-OVERFLOW-3", "x": 135, "y": 265 },
+    { "id": "DEP-OVERFLOW-4", "x": 175, "y": 265 }
+  ],
+  "waiting_positions": [
+    { "id": "APPROACH-N", "x": 55, "y": 85 },
+    { "id": "APPROACH-S", "x": 945, "y": 520 },
+    { "id": "HOLD-NORTH", "x": 135, "y": 125 },
+    { "id": "HOLD-SOUTH", "x": 865, "y": 480 },
+    { "id": "HOLD-SHORT-09L", "x": 210, "y": 160 },
+    { "id": "HOLD-SHORT-09R", "x": 250, "y": 225 },
+    { "id": "HOLD-SHORT-27L", "x": 750, "y": 415 },
+    { "id": "HOLD-SHORT-27R", "x": 790, "y": 480 }
+  ]
+}

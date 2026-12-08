@@ -1,0 +1,5 @@
+__pycache__/
+*.py[cod]
+.pytest_cache/
+data/state_save.json
+docs/DSA_Viva_Guide.md
