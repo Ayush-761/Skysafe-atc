@@ -131,6 +131,42 @@ def create_app(engine: SimulationEngine | None = None) -> Flask:
             }
         )
 
+    @app.post("/api/landing/process_next")
+    def process_next_landing():
+        data = _json_body()
+        runway_id = data.get("runway_id") or None
+        ac, rwy = sim.process_next_landing(runway_id=runway_id)
+        return jsonify(
+            {
+                "flight": ac.to_dict(),
+                "runway": rwy.to_dict(),
+                "state": sim.get_state(),
+            }
+        )
+
+    @app.post("/api/departure/process_next")
+    def process_next_departure():
+        data = _json_body()
+        runway_id = data.get("runway_id") or None
+        ac, rwy = sim.process_next_departure(runway_id=runway_id)
+        return jsonify(
+            {
+                "flight": ac.to_dict(),
+                "runway": rwy.to_dict(),
+                "state": sim.get_state(),
+            }
+        )
+
+    @app.post("/api/runways/<runway_id>/release")
+    def release_runway(runway_id: str):
+        rwy = sim.release_runway(runway_id)
+        return jsonify({"runway": rwy.to_dict(), "state": sim.get_state()})
+
+    @app.post("/api/runways/<runway_id>/toggle_close")
+    def toggle_runway_close(runway_id: str):
+        rwy = sim.toggle_runway_close(runway_id)
+        return jsonify({"runway": rwy.to_dict(), "state": sim.get_state()})
+
     return app
 
 
