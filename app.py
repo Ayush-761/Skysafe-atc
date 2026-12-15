@@ -49,6 +49,88 @@ def create_app(engine: SimulationEngine | None = None) -> Flask:
     def get_state():
         return jsonify(sim.get_state())
 
+    @app.post("/api/flights/register")
+    def register_flight():
+        data = _json_body()
+        ac = sim.register_flight(data)
+        return jsonify({"flight": ac.to_dict(), "state": sim.get_state()}), 201
+
+    @app.post("/api/flights/<flight_id>/request_landing")
+    def request_landing(flight_id: str):
+        ac = sim.request_landing(flight_id)
+        return jsonify({"flight": ac.to_dict(), "state": sim.get_state()})
+
+    @app.post("/api/flights/<flight_id>/enqueue_departure")
+    def enqueue_departure(flight_id: str):
+        ac = sim.enqueue_departure(flight_id)
+        return jsonify({"flight": ac.to_dict(), "state": sim.get_state()})
+
+    @app.post("/api/flights/<flight_id>/emergency")
+    def declare_emergency(flight_id: str):
+        data = _json_body()
+        category = data.get("category") or data.get("emergency_category") or EMERGENCY_MEDICAL
+        ac = sim.declare_emergency(flight_id, str(category))
+        return jsonify({"flight": ac.to_dict(), "state": sim.get_state()})
+
+    @app.post("/api/flights/<flight_id>/assign_runway")
+    def assign_runway(flight_id: str):
+        data = _json_body()
+        runway_id = data.get("runway_id") or None
+        ac, rwy = sim.assign_runway(flight_id, runway_id=runway_id)
+        return jsonify(
+            {
+                "flight": ac.to_dict(),
+                "runway": rwy.to_dict(),
+                "state": sim.get_state(),
+            }
+        )
+
+    @app.post("/api/flights/<flight_id>/complete_operation")
+    def complete_operation(flight_id: str):
+        ac = sim.complete_operation(flight_id)
+        return jsonify({"flight": ac.to_dict(), "state": sim.get_state()})
+
+    @app.post("/api/flights/<flight_id>/hold")
+    def hold_flight(flight_id: str):
+        ac = sim.hold_flight(flight_id)
+        return jsonify({"flight": ac.to_dict(), "state": sim.get_state()})
+
+    @app.post("/api/flights/<flight_id>/resume")
+    def resume_flight(flight_id: str):
+        ac = sim.resume_flight(flight_id)
+        return jsonify({"flight": ac.to_dict(), "state": sim.get_state()})
+
+    @app.delete("/api/flights/<flight_id>")
+    def delete_flight(flight_id: str):
+        removed = sim.remove_flight(flight_id)
+        return jsonify({"removed": removed.to_dict(), "state": sim.get_state()})
+
+    @app.get("/api/flights/search")
+    def search_flights():
+        query = request.args.get("q", "")
+        results = sim.search_flights(query)
+        return jsonify(
+            {
+                "query": query,
+                "count": len(results),
+                "results": [ac.to_dict() for ac in results],
+            }
+        )
+
+    @app.get("/api/schedule/range")
+    def schedule_range():
+        start = request.args.get("start", "00:00")
+        end = request.args.get("end", "23:59")
+        results = sim.search_schedule_range(start, end)
+        return jsonify(
+            {
+                "start": start,
+                "end": end,
+                "count": len(results),
+                "results": results,
+            }
+        )
+
     return app
 
 
