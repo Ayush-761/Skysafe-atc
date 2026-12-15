@@ -167,6 +167,69 @@ def create_app(engine: SimulationEngine | None = None) -> Flask:
         rwy = sim.toggle_runway_close(runway_id)
         return jsonify({"runway": rwy.to_dict(), "state": sim.get_state()})
 
+    @app.post("/api/sim/start")
+    def sim_start():
+        return jsonify(sim.start())
+
+    @app.post("/api/sim/auto")
+    def sim_auto():
+        return jsonify(sim.start_auto())
+
+    @app.post("/api/sim/pause")
+    def sim_pause():
+        return jsonify(sim.pause())
+
+    @app.post("/api/sim/resume")
+    def sim_resume():
+        return jsonify(sim.resume())
+
+    @app.post("/api/sim/stop")
+    def sim_stop():
+        return jsonify(sim.stop())
+
+    @app.post("/api/sim/speed")
+    def sim_speed():
+        data = _json_body()
+        mult = int(data.get("speed") or data.get("multiplier") or 1)
+        return jsonify(sim.set_speed(mult))
+
+    @app.post("/api/sim/settings")
+    def sim_settings():
+        data = _json_body()
+        return jsonify(
+            sim.set_settings(
+                event_frequency=data.get("event_frequency"),
+                auto_spawn_enabled=data.get("auto_spawn_enabled"),
+            )
+        )
+
+    @app.post("/api/events/trigger")
+    def trigger_event():
+        data = _json_body()
+        fid = str(data.get("flight_id", "")).strip()
+        etype = str(data.get("event_type", "medical")).strip()
+        if not fid:
+            raise ValueError("flight_id is required.")
+        ac = sim.trigger_event(
+            fid,
+            etype,
+            category=data.get("category"),
+            severity=str(data.get("severity", "CRITICAL")),
+        )
+        return jsonify({"flight": ac.to_dict(), "state": sim.get_state()})
+
+    @app.post("/api/emergencies/<flight_id>/decide")
+    def decide_emergency(flight_id: str):
+        data = _json_body()
+        decision = str(data.get("decision", "")).strip()
+        if not decision:
+            raise ValueError("decision is required.")
+        return jsonify(sim.resolve_alert(flight_id, decision))
+
+    @app.post("/api/supervisor/tasks/<task_id>/cancel")
+    def cancel_supervisor_task(task_id: str):
+        return jsonify(sim.cancel_supervisor_task(task_id))
+
     return app
 
 
