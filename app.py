@@ -230,6 +230,110 @@ def create_app(engine: SimulationEngine | None = None) -> Flask:
     def cancel_supervisor_task(task_id: str):
         return jsonify(sim.cancel_supervisor_task(task_id))
 
+    # --- Sandboxed Educational DSA Lab Demo Engine (never mutates live sim) ---
+    demo_state: dict[str, Any] = {}
+
+    def _init_demo_sandbox() -> None:
+        q = AirportQueue()
+        for fid in sim.departure_manager.queue.to_list():
+            q.enqueue(fid)
+        pq = LandingPriorityQueue()
+        for item in sim.landing_manager.pq.to_sorted_list():
+            pq.push(item["flight_id"], item["priority"], deadline_tick=item.get("deadline_tick"))
+        reg = FlightRegistry()
+        for ac in sim.flight_manager.list_all():
+            reg.add_flight(Aircraft.from_dict(ac.to_dict()))
+        bst = ScheduleBST()
+        for item in sim.schedule_bst.inorder():
+            bst.insert(
+                item["scheduled_time"],
+                item["flight_id"],
+                item["airline"],
+                item["direction"],
+                item["status"],
+            )
+        stk = UndoStack(max_size=25)
+        for item in reversed(sim.undo_stack.get_viz_data().get("items", [])):
+            stk.push(item["action"], item["tick"], item["timestamp"], {})
+        demo_state["queue"] = q
+        demo_state["pq"] = pq
+        demo_state["hashmap"] = reg
+        demo_state["bst"] = bst
+        demo_state["stack"] = stk
+
+    @app.post("/api/dsa/demo")
+    def dsa_demo():
+        if not demo_state:
+            _init_demo_sandbox()
+        data = _json_body()
+        dsa_name = str(data.get("dsa", "")).strip().lower()
+        op = str(data.get("op", "")).strip().lower()
+
+        if op == "sync":
+            _init_demo_sandbox()
+            return jsonify({
+                "dsa": dsa_name or "all",
+                "op": "sync",
+                "operation_label": "SYNC FROM LIVE SIM",
+                "message": "Demo sandbox synchronized with live simulation DSA structures.",
+                "viz": {
+                    "departure_queue": demo_state["queue"].get_viz_data(),
+                    "landing_priority_queue": demo_state["pq"].get_heap_snapshot(),
+                    "flight_registry": demo_state["hashmap"].get_viz_data(),
+                    "schedule_bst": demo_state["bst"].get_viz_data(),
+                    "undo_stack": demo_state["stack"].get_viz_data(),
+                    "airport_graph": sim.airport_graph.get_viz_data(sim.last_taxi_route),
+                },
+            })
+
+        if dsa_name == "queue":
+            q: AirportQueue = demo_state["queue"]
+            before = q.get_viz_data()
+            if op == "enqueue":
+                fid = str(data.get("flight_id", "")).strip().upper() or f"DEMO{q.size() + 101}"
+                q.enqueue(fid)
+                label = f"ENQUEUE({fid})"
+                msg = f"Enqueued {fid} at REAR."
+            elif op == "dequeue":
+                popped = q.dequeue()
+                if popped is None:
+                    raise ValueError("Demo Queue is empty — nothing to dequeue.")
+                label = f"DEQUEUE() -> {popped}"
+                msg = f"Dequeued {popped} from FRONT (FIFO)."
+            else:
+                raise ValueError(f"Unsupported queue op: {op!r}")
+            after = q.get_viz_data()
+            return jsonify({"dsa": "queue", "op": op, "operation_label": label, "before": before, "after": after, "message": msg})
+
+        if dsa_name == "pq":
+            pq: LandingPriorityQueue = demo_state["pq"]
+            before = pq.get_heap_snapshot()
+            if op == "push":
+                fid = str(data.get("flight_id", "")).strip().upper() or f"ARR{pq.size() + 201}"
+                prio = int(data.get("priority", PRIORITY_NORMAL))
+                pq.push(fid, prio)
+                label = f"PUSH({fid}, P{prio})"
+                msg = f"Inserted {fid} (Priority {prio}) and bubbled up min-heap."
+            elif op == "escalate":
+                fid = str(data.get("flight_id", "")).strip().upper()
+                if not fid and pq.size() > 0:
+                    fid = pq.to_sorted_list()[-1]["flight_id"]
+                if not fid:
+                    raise ValueError("Priority Queue is empty.")
+                pq.update_priority(fid, PRIORITY_EMERGENCY, deadline_tick=sim.tick + 100)
+                label = f"ESCALATE({fid} -> P1)"
+                msg = f"Escalated {fid} to Priority 1 Emergency (bubble-up to root)."
+            elif op == "pop":
+                item = pq.pop_next()
+                if item is None:
+                    raise ValueError("Priority Queue is empty.")
+                label = f"POP_MIN() -> {item['flight_id']} (P{item['priority']})"
+                msg = f"Extracted minimum-priority flight {item['flight_id']} (P{item['priority']}) and heapified."
+            else:
+                raise ValueError(f"Unsupported pq op: {op!r}")
+            after = pq.get_heap_snapshot()
+            return jsonify({"dsa": "pq", "op": op, "operation_label": label, "before": before, "after": after, "message": msg})
+
     return app
 
 
