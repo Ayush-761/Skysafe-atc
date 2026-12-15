@@ -461,6 +461,29 @@ def create_app(engine: SimulationEngine | None = None) -> Flask:
 
         raise ValueError(f"Unknown DSA module: {dsa_name!r}")
 
+    @app.post("/api/sim/reset")
+    def sim_reset():
+        return jsonify(sim.reset())
+
+    @app.post("/api/sim/step")
+    def sim_step():
+        data = _json_body()
+        auto = bool(data.get("auto", False))
+        dt = data.get("dt")
+        return jsonify(sim.step(auto=auto, dt=float(dt) if dt is not None else None))
+
+    @app.post("/api/sim/undo")
+    def sim_undo():
+        return jsonify(sim.undo())
+
+    @app.post("/api/sim/save")
+    def sim_save():
+        return jsonify(sim.save_state())
+
+    @app.post("/api/sim/load")
+    def sim_load():
+        return jsonify(sim.load_state())
+
     return app
 
 
