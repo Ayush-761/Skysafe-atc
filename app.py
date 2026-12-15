@@ -334,6 +334,133 @@ def create_app(engine: SimulationEngine | None = None) -> Flask:
             after = pq.get_heap_snapshot()
             return jsonify({"dsa": "pq", "op": op, "operation_label": label, "before": before, "after": after, "message": msg})
 
+        if dsa_name == "hashmap":
+            reg: FlightRegistry = demo_state["hashmap"]
+            before = reg.get_viz_data()
+            fid = str(data.get("flight_id", "")).strip().upper() or "DEMO999"
+            if op == "insert":
+                if reg.get_flight(fid) is not None:
+                    raise ValueError(f"{fid} already exists in HashMap.")
+                airline = str(data.get("airline", "SkySafe Demo")).strip() or "SkySafe Demo"
+                direction = str(data.get("direction", DIRECTION_ARRIVAL)).strip() or DIRECTION_ARRIVAL
+                ac = Aircraft(
+                    flight_id=fid,
+                    airline=airline,
+                    aircraft_type="A320neo",
+                    direction=direction,
+                    status=STATUS_WAITING_LANDING if direction == DIRECTION_ARRIVAL else STATUS_SCHEDULED,
+                    scheduled_time="15:30",
+                )
+                reg.add_flight(ac)
+                b_idx = hash(fid) % 16
+                label = f"PUT({fid}) -> bucket[{b_idx}]"
+                msg = f"Inserted {fid} into bucket {b_idx} (hash % 16)."
+                trace = {"flight_id": fid, "bucket_index": b_idx, "found": True}
+            elif op == "search":
+                b_idx = hash(fid) % 16
+                found = reg.get_flight(fid)
+                label = f"GET({fid}) -> bucket[{b_idx}]"
+                msg = (
+                    f"O(1) Lookup: {fid} found in bucket {b_idx} ({found.airline} · {found.status})."
+                    if found
+                    else f"O(1) Lookup: {fid} not found in bucket {b_idx}."
+                )
+                trace = {
+                    "flight_id": fid,
+                    "bucket_index": b_idx,
+                    "found": found is not None,
+                    "record": found.to_dict() if found else None,
+                }
+            elif op == "update":
+                status = str(data.get("status", "Landing")).strip() or "Landing"
+                found = reg.update_flight(fid, status=status)
+                b_idx = hash(fid) % 16
+                label = f"UPDATE({fid}, {status})"
+                msg = f"Updated {fid} in bucket {b_idx} to status '{status}'."
+                trace = {"flight_id": fid, "bucket_index": b_idx, "found": True}
+            elif op == "delete":
+                b_idx = hash(fid) % 16
+                reg.remove_flight(fid)
+                label = f"DELETE({fid}) from bucket[{b_idx}]"
+                msg = f"Removed {fid} from bucket {b_idx} chain."
+                trace = {"flight_id": fid, "bucket_index": b_idx, "found": False}
+            else:
+                raise ValueError(f"Unsupported hashmap op: {op!r}")
+            after = reg.get_viz_data()
+            return jsonify({"dsa": "hashmap", "op": op, "operation_label": label, "before": before, "after": after, "trace": trace, "message": msg})
+
+        if dsa_name == "graph":
+            start = str(data.get("start", "DEP-Q-1")).strip().upper() or "DEP-Q-1"
+            target = str(data.get("target", "HOLD-SHORT-27L")).strip().upper() or "HOLD-SHORT-27L"
+            if op == "dijkstra":
+                trace = sim.airport_graph.dijkstra_trace(start, target)
+                label = f"DIJKSTRA({start} -> {target})"
+                msg = f"Shortest path cost {trace['distance']} across {len(trace['path'])} nodes."
+            elif op == "bfs":
+                trace = sim.airport_graph.bfs_trace(start, target)
+                label = f"BFS({start} -> {target})"
+                msg = f"BFS visited {len(trace['visited'])} nodes in level order."
+            elif op == "dfs":
+                trace = sim.airport_graph.dfs_trace(start, target)
+                label = f"DFS({start} -> {target})"
+                msg = f"DFS explored {len(trace['visited'])} nodes depth-first."
+            else:
+                raise ValueError(f"Unsupported graph op: {op!r}")
+            return jsonify({"dsa": "graph", "op": op, "operation_label": label, "trace": trace, "viz": sim.airport_graph.get_viz_data(sim.last_taxi_route), "message": msg})
+
+        if dsa_name == "bst":
+            use_live = str(data.get("mode", "demo")).strip().lower() == "live"
+            bst: ScheduleBST = sim.schedule_bst if (use_live and op in ("search", "range")) else demo_state["bst"]
+            before = bst.get_viz_data()
+            if op == "insert":
+                sched = str(data.get("scheduled_time", "14:45")).strip() or "14:45"
+                fid = str(data.get("flight_id", "")).strip().upper() or f"BST{bst.size() + 10}"
+                bst.insert(sched, fid, "SkySafe Demo", DIRECTION_ARRIVAL, STATUS_SCHEDULED)
+                trace = bst.search_with_path(sched, fid)
+                label = f"INSERT(({sched}, {fid}))"
+                msg = f"Inserted ({sched}, {fid}) into ScheduleBST."
+            elif op == "search":
+                sched = str(data.get("scheduled_time", "14:00")).strip() or "14:00"
+                fid = str(data.get("flight_id", "")).strip().upper()
+                trace = bst.search_with_path(sched, fid)
+                label = f"SEARCH(({sched}, {fid}))"
+                msg = (
+                    f"Found {fid} at {sched} in {len(trace['visited'])} node comparisons."
+                    if trace["found"]
+                    else f"({sched}, {fid}) not found after {len(trace['visited'])} comparisons."
+                )
+            elif op == "range":
+                st = str(data.get("start_time", "14:00")).strip() or "14:00"
+                et = str(data.get("end_time", "15:00")).strip() or "15:00"
+                trace = bst.range_query_with_path(st, et)
+                label = f"RANGE({st} .. {et})"
+                msg = f"Range query returned {len(trace['matches'])} flights (pruned traversal visited {len(trace['visited'])} nodes)."
+            else:
+                raise ValueError(f"Unsupported bst op: {op!r}")
+            after = bst.get_viz_data()
+            return jsonify({"dsa": "bst", "op": op, "operation_label": label, "before": before, "after": after, "trace": trace, "message": msg})
+
+        if dsa_name == "stack":
+            stk: UndoStack = demo_state["stack"]
+            before = stk.get_viz_data()
+            if op == "push":
+                action = str(data.get("action", "")).strip() or f"Demo Action #{stk.size() + 1}"
+                stk.push(action, sim.tick, sim.time_str, {})
+                label = f"PUSH('{action}')"
+                msg = f"Pushed '{action}' onto TOP of LIFO UndoStack."
+            elif op == "pop":
+                item = stk.pop()
+                if item is None:
+                    raise ValueError("Demo Stack is empty — nothing to pop.")
+                label = f"POP() -> '{item['action']}'"
+                msg = f"Popped most recent action '{item['action']}' (LIFO)."
+            else:
+                raise ValueError(f"Unsupported stack op: {op!r}")
+            after = stk.get_viz_data()
+            return jsonify({"dsa": "stack", "op": op, "operation_label": label, "before": before, "after": after, "message": msg})
+
+        raise ValueError(f"Unknown DSA module: {dsa_name!r}")
+
     return app
 
 
