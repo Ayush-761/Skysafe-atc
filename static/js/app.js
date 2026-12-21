@@ -1438,3 +1438,219 @@
     });
 
     // Settings & Deterministic Event Injector
+    document.getElementById("form-sim-settings").addEventListener("submit", (e) => {
+      e.preventDefault();
+      const event_frequency = document.getElementById("set-event-freq").value;
+      const auto_spawn_enabled = document.getElementById("set-auto-spawn").value === "true";
+      runAction(() => apiRequest("/api/sim/settings", { method: "POST", body: JSON.stringify({ event_frequency, auto_spawn_enabled }) }), "Settings updated");
+    });
+    document.getElementById("form-trigger-event").addEventListener("submit", (e) => {
+      e.preventDefault();
+      const flight_id = document.getElementById("trig-flight-select").value;
+      const event_type = document.getElementById("trig-event-type").value;
+      if (!flight_id) return;
+      runAction(() => apiRequest("/api/events/trigger", { method: "POST", body: JSON.stringify({ flight_id, event_type }) }), `Triggered ${event_type} on ${flight_id}`);
+    });
+
+    // Delegated clicks
+    document.addEventListener("click", (e) => {
+      const dec = e.target.closest("[data-decide-flight]");
+      if (dec) {
+        const fid = dec.dataset.decideFlight;
+        const decision = dec.dataset.decision;
+        runAction(() => apiRequest(`/api/emergencies/${encodeURIComponent(fid)}/decide`, { method: "POST", body: JSON.stringify({ decision }) }), `Decision applied to ${fid}`);
+        return;
+      }
+      const sel = e.target.closest("[data-select-flight]");
+      if (sel) {
+        selectFlight(sel.dataset.selectFlight);
+        return;
+      }
+      const insp = e.target.closest("[data-inspect-flight]");
+      if (insp) {
+        selectFlight(insp.dataset.inspectFlight);
+        switchView("dashboard");
+        return;
+      }
+      const rem = e.target.closest("[data-remove-flight]");
+      if (rem) {
+        const fid = rem.dataset.removeFlight;
+        runAction(() => apiRequest(`/api/flights/${encodeURIComponent(fid)}`, { method: "DELETE" }));
+        return;
+      }
+      const rel = e.target.closest("[data-release-runway]");
+      if (rel) {
+        const rid = rel.dataset.releaseRunway;
+        runAction(() => apiRequest(`/api/runways/${encodeURIComponent(rid)}/release`, { method: "POST" }));
+        return;
+      }
+      const tog = e.target.closest("[data-toggle-runway]");
+      if (tog) {
+        const rid = tog.dataset.toggleRunway;
+        runAction(() => apiRequest(`/api/runways/${encodeURIComponent(rid)}/toggle_close`, { method: "POST" }));
+        return;
+      }
+      const cTask = e.target.closest("[data-cancel-task]");
+      if (cTask) {
+        const tid = cTask.dataset.cancelTask;
+        runAction(() => apiRequest(`/api/supervisor/tasks/${encodeURIComponent(tid)}/cancel`, { method: "POST" }), `Cancelled task ${tid}`);
+      }
+    });
+
+    // Interactive DSA Lab Demo Handlers
+    async function runDsaDemo(payload) {
+      try {
+        const res = await apiRequest("/api/dsa/demo", { method: "POST", body: JSON.stringify(payload) });
+        state.dsaMode = "demo";
+        document.querySelectorAll("#dsa-mode-tabs [data-dsa-mode]").forEach((b) =>
+          b.classList.toggle("active", b.dataset.dsaMode === "demo")
+        );
+        if (!state.demoViz) {
+          state.demoViz = JSON.parse(JSON.stringify((state.data && state.data.dsa_viz) || {}));
+        }
+        if (res.viz) {
+          state.demoViz = res.viz;
+        } else if (res.after) {
+          if (res.dsa === "queue") state.demoViz.departure_queue = res.after;
+          if (res.dsa === "pq") state.demoViz.landing_priority_queue = res.after;
+          if (res.dsa === "hashmap") state.demoViz.flight_registry = res.after;
+          if (res.dsa === "bst") state.demoViz.schedule_bst = res.after;
+          if (res.dsa === "stack") state.demoViz.undo_stack = res.after;
+        }
+        if (res.dsa === "hashmap" && res.trace) {
+          state.hashTrace = { ...res.trace, label: res.operation_label, message: res.message };
+        }
+        if (res.dsa === "graph" && res.trace) {
+          state.graphTrace = res.trace;
+          state.graphTraceStep = Math.max(0, (res.trace.steps || []).length - 1);
+          state.graphTab = "visual";
+          document.querySelectorAll("#dsa-graph-tabs [data-graph-tab]").forEach((b) =>
+            b.classList.toggle("active", b.dataset.graphTab === "visual")
+          );
+        }
+        if (res.dsa === "bst" && res.trace) {
+          state.bstTrace = res.trace;
+        }
+        state.lastDemoBanner = `<span class="badge-cyan">${escapeHtml(res.operation_label || res.op)}</span> <span>${escapeHtml(res.message || "")}</span>`;
+        if (state.data) renderDsaLab(state.data);
+        if (res.dsa === "bst" && res.trace) {
+          startBstAnimation(res.trace);
+        }
+      } catch (err) {
+        showToast(err.message, "error");
+      }
+    }
+
+    document.querySelectorAll("#dsa-mode-tabs [data-dsa-mode]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        state.dsaMode = btn.dataset.dsaMode;
+        document.querySelectorAll("#dsa-mode-tabs [data-dsa-mode]").forEach((b) => b.classList.toggle("active", b === btn));
+        if (state.dsaMode === "demo" && !state.demoViz) {
+          runDsaDemo({ op: "sync" });
+        } else if (state.data) {
+          renderDsaLab(state.data);
+        }
+      });
+    });
+    const syncBtn = document.getElementById("btn-dsa-sync");
+    if (syncBtn) syncBtn.addEventListener("click", () => runDsaDemo({ op: "sync" }));
+
+    const bindClick = (id, fn) => {
+      const el = document.getElementById(id);
+      if (el) el.addEventListener("click", fn);
+    };
+    bindClick("btn-demo-q-enq", () => runDsaDemo({ dsa: "queue", op: "enqueue", flight_id: document.getElementById("demo-q-fid")?.value }));
+    bindClick("btn-demo-q-deq", () => runDsaDemo({ dsa: "queue", op: "dequeue" }));
+    bindClick("btn-demo-pq-push", () => runDsaDemo({ dsa: "pq", op: "push", flight_id: document.getElementById("demo-pq-fid")?.value, priority: document.getElementById("demo-pq-prio")?.value }));
+    bindClick("btn-demo-pq-esc", () => runDsaDemo({ dsa: "pq", op: "escalate", flight_id: document.getElementById("demo-pq-fid")?.value }));
+    bindClick("btn-demo-pq-pop", () => runDsaDemo({ dsa: "pq", op: "pop" }));
+    bindClick("btn-demo-hash-search", () => runDsaDemo({ dsa: "hashmap", op: "search", flight_id: document.getElementById("dsa-hash-search")?.value }));
+    bindClick("btn-demo-hash-insert", () => runDsaDemo({ dsa: "hashmap", op: "insert", flight_id: document.getElementById("dsa-hash-search")?.value }));
+    bindClick("btn-demo-hash-update", () => runDsaDemo({ dsa: "hashmap", op: "update", flight_id: document.getElementById("dsa-hash-search")?.value, status: "Landing" }));
+    bindClick("btn-demo-hash-delete", () => runDsaDemo({ dsa: "hashmap", op: "delete", flight_id: document.getElementById("dsa-hash-search")?.value }));
+    bindClick("btn-demo-stack-push", () => runDsaDemo({ dsa: "stack", op: "push", action: document.getElementById("demo-stack-action")?.value }));
+    bindClick("btn-demo-stack-pop", () => runDsaDemo({ dsa: "stack", op: "pop" }));
+    bindClick("btn-demo-graph-dijkstra", () => runDsaDemo({ dsa: "graph", op: "dijkstra", start: document.getElementById("demo-graph-start")?.value, target: document.getElementById("demo-graph-target")?.value }));
+    bindClick("btn-demo-graph-bfs", () => runDsaDemo({ dsa: "graph", op: "bfs", start: document.getElementById("demo-graph-start")?.value, target: document.getElementById("demo-graph-target")?.value }));
+    bindClick("btn-demo-graph-dfs", () => runDsaDemo({ dsa: "graph", op: "dfs", start: document.getElementById("demo-graph-start")?.value, target: document.getElementById("demo-graph-target")?.value }));
+    bindClick("btn-demo-graph-step", () => {
+      if (!state.graphTrace || !Array.isArray(state.graphTrace.steps) || !state.graphTrace.steps.length) {
+        showToast("Run Dijkstra, BFS, or DFS first.", "info");
+        return;
+      }
+      state.graphTraceStep = (state.graphTraceStep + 1) % state.graphTrace.steps.length;
+      if (state.data) renderDsaLab(state.data);
+    });
+    bindClick("btn-demo-bst-search", () => {
+      const rawQuery = (document.getElementById("demo-bst-fid")?.value || "").trim();
+      const qUpper = rawQuery.toUpperCase();
+      const qLower = rawQuery.toLowerCase();
+      let sched = (document.getElementById("bst-start-time")?.value || "").trim();
+      const bstData = (state.dsaMode === "demo" && state.demoViz && state.demoViz.schedule_bst) || (state.data && state.data.dsa_viz && state.data.dsa_viz.schedule_bst) || {};
+      const allNodes = bstData.inorder || [];
+      const exactMatch = allNodes.find((n) => n.flight_id === qUpper);
+      if (exactMatch) {
+        sched = exactMatch.scheduled_time;
+        const stEl = document.getElementById("bst-start-time");
+        if (stEl) stEl.value = sched;
+        runDsaDemo({ dsa: "bst", op: "search", scheduled_time: sched, flight_id: qUpper, mode: state.dsaMode });
+        return;
+      }
+      if (rawQuery) {
+        const travList =
+          state.bstTab === "preorder"
+            ? bstData.preorder || allNodes
+            : state.bstTab === "postorder"
+            ? bstData.postorder || allNodes
+            : allNodes;
+        const matches = travList.filter((n) =>
+          `${n.flight_id} ${n.scheduled_time} ${n.airline} ${n.direction} ${n.status}`.toLowerCase().includes(qLower)
+        );
+        const out = document.getElementById("dsa-bst-range-result");
+        if (out) {
+          out.innerHTML = matches.length
+            ? matches.map((r) => `<span class="badge-cyan">${escapeHtml(r.scheduled_time)} · ${escapeHtml(r.flight_id)} (${escapeHtml(r.status)})</span>`).join("")
+            : `<span class="muted-text">No BST nodes matched "${escapeHtml(rawQuery)}"</span>`;
+        }
+        if (state.data) renderDsaLab(state.data);
+        startBstAnimation({ visited: travList, matches });
+        return;
+      }
+      runDsaDemo({ dsa: "bst", op: "search", scheduled_time: sched, flight_id: qUpper, mode: state.dsaMode });
+    });
+    bindClick("btn-bst-fullscreen", () => {
+      const panel = document.getElementById("dsa-bst-panel");
+      const btn = document.getElementById("btn-bst-fullscreen");
+      if (!panel) return;
+      const isFull = panel.classList.toggle("dsa-fullscreen");
+      if (btn) btn.textContent = isFull ? "✕ Exit Full Screen" : "⛶ Full Screen";
+    });
+    document.addEventListener("keydown", (e) => {
+      if (e.key === "Escape") {
+        const panel = document.getElementById("dsa-bst-panel");
+        const btn = document.getElementById("btn-bst-fullscreen");
+        if (panel && panel.classList.contains("dsa-fullscreen")) {
+          panel.classList.remove("dsa-fullscreen");
+          if (btn) btn.textContent = "⛶ Full Screen";
+        }
+      }
+    });
+    bindClick("btn-demo-bst-insert", () => runDsaDemo({
+      dsa: "bst",
+      op: "insert",
+      scheduled_time: document.getElementById("bst-start-time")?.value,
+      flight_id: document.getElementById("demo-bst-fid")?.value,
+    }));
+  }
+
+  document.addEventListener("DOMContentLoaded", () => {
+    radar = new window.AirportRadar("airport-radar", selectFlight);
+    bindEvents();
+    fetchState();
+    if (state.pollTimer) clearInterval(state.pollTimer);
+    state.pollTimer = setInterval(() => {
+      if (state.data && state.data.simulation && state.data.simulation.running) return;
+      fetchState();
+    }, 2000);
+  });
+})();
