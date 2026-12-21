@@ -1,0 +1,115 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>SKYSAFE ATC — Air Traffic Control Tower Simulator</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}?v=5">
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Left Sidebar Navigation -->
+    <aside class="sidebar" aria-label="Primary Navigation">
+      <div class="sidebar-brand">
+        <div class="brand-icon" aria-hidden="true">
+          <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2">
+            <path d="M21 16v-2l-8-5V3.5a1.5 1.5 0 0 0-3 0V9l-8 5v2l8-2.5V19l-2 1.5V22l3.5-1 3.5 1v-1.5L13 19v-5.5l8 2.5z" fill="#00e5ff" stroke="none"/>
+          </svg>
+        </div>
+        <div class="brand-text">
+          <span class="brand-title">SKYSAFE ATC</span>
+          <span class="brand-sub">Airport Control Tower Simulator</span>
+        </div>
+        <button class="sidebar-close-btn" id="btn-sidebar-close" title="Collapse Sidebar" aria-label="Collapse Sidebar">«</button>
+      </div>
+
+      <nav class="sidebar-nav">
+        <button class="nav-item active" data-view="dashboard">
+          <span class="nav-icon">⌂</span>
+          <span>Dashboard</span>
+        </button>
+
+        <button class="nav-item" data-view="flights">
+          <span class="nav-icon">✈</span>
+          <span>Flights</span>
+        </button>
+        <div class="nav-sub-group">
+          <button class="nav-item nav-sub" data-view="arrivals">
+            <span class="nav-dot"></span>
+            <span>Arrivals</span>
+            <span class="nav-badge" id="nav-badge-arrivals">0</span>
+          </button>
+          <button class="nav-item nav-sub" data-view="departures">
+            <span class="nav-dot"></span>
+            <span>Departures</span>
+            <span class="nav-badge" id="nav-badge-departures">0</span>
+          </button>
+        </div>
+
+        <button class="nav-item" data-view="runways">
+          <span class="nav-icon">═</span>
+          <span>Runways</span>
+        </button>
+        <button class="nav-item" data-view="emergency">
+          <span class="nav-icon">⚠</span>
+          <span>Emergency Mgmt</span>
+          <span class="nav-badge badge-danger" id="nav-badge-emergency">0</span>
+        </button>
+        <button class="nav-item" data-view="dsa">
+          <span class="nav-icon">☷</span>
+          <span>DSA Visualization</span>
+        </button>
+        <button class="nav-item" data-view="reports">
+          <span class="nav-icon">📊</span>
+          <span>Reports &amp; Analytics</span>
+        </button>
+        <button class="nav-item" data-view="settings">
+          <span class="nav-icon">⚙</span>
+          <span>Settings</span>
+        </button>
+      </nav>
+
+      <!-- Control Tower Visual Footer -->
+      <div class="sidebar-tower-art" aria-hidden="true">
+        <svg viewBox="0 0 220 110" width="100%" height="96">
+          <defs>
+            <linearGradient id="tower-sky" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stop-color="#0a1628" stop-opacity="0"/>
+              <stop offset="100%" stop-color="#0d223d" stop-opacity="0.95"/>
+            </linearGradient>
+          </defs>
+          <rect width="220" height="110" fill="url(#tower-sky)"/>
+          <line x1="0" y1="98" x2="220" y2="98" stroke="#1e3a5f" stroke-width="1"/>
+          <circle cx="42" cy="98" r="2" fill="#f59e0b"/>
+          <circle cx="96" cy="98" r="2" fill="#00e5ff"/>
+          <circle cx="152" cy="98" r="2" fill="#f59e0b"/>
+          <circle cx="195" cy="98" r="2" fill="#10b981"/>
+          <!-- Tower Shaft & Cab -->
+          <polygon points="56,98 62,48 76,48 82,98" fill="#14263f" stroke="#28466e" stroke-width="1"/>
+          <polygon points="48,48 90,48 84,34 54,34" fill="#1b3557" stroke="#00e5ff" stroke-opacity="0.55" stroke-width="1"/>
+          <rect x="55" y="38" width="28" height="6" rx="1" fill="#00e5ff" fill-opacity="0.45"/>
+          <line x1="69" y1="22" x2="69" y2="34" stroke="#94a3b8" stroke-width="1.2"/>
+          <circle cx="69" cy="21" r="2" fill="#ef4444"/>
+          <!-- Silhouette Plane -->
+          <path d="M150 44 L170 40 L176 42 L162 46 L158 51 L155 51 L157 46 L146 47 Z" fill="#38bdf8" opacity="0.6"/>
+        </svg>
+        <div class="tower-art-caption mono">KSKY-TWR · 6 DSA MODULES</div>
+      </div>
+    </aside>
+
+    <!-- Main Workspace -->
+    <div class="main-area">
+      <!-- Top Header -->
+      <header class="topbar">
+        <div class="topbar-left">
+          <button class="btn btn-secondary btn-xs sidebar-toggle-btn" id="btn-sidebar-toggle" title="Toggle Navigation Sidebar" aria-label="Toggle Sidebar">☰</button>
+          <div class="airport-identity">
+            <div class="tower-badge-icon" aria-hidden="true">🗼</div>
+            <div>
+              <h1 class="airport-name" id="airport-name">SkySafe International (KSKY)</h1>
+              <div class="airport-sub">Fictional International Airport · Sector KSKY-TWR</div>
+            </div>
+          </div>
