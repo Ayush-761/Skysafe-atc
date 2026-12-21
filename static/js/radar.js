@@ -153,3 +153,103 @@
       this.aircraftNodes = new Map();
       this.flightTracks = new Map();
       this.trailHistory = new Map();
+      this.trailNodes = new Map();
+      this.fadingTrails = new Map();
+      this._lastStandSig = "";
+      this._lastRwySig = "";
+      this._lastRouteSig = "";
+      this.infraRendered = false;
+
+      // Pan & Zoom state
+      this.zoom = 1.0;
+      this.panX = 0;
+      this.panY = 0;
+      this._isPanning = false;
+      this._panStart = { x: 0, y: 0, panX: 0, panY: 0 };
+
+      // Visibility toggles
+      this.visibility = {
+        routes: true,
+        labels: true,
+        trails: true,
+        taxiways: true,
+      };
+
+      this.simRunning = false;
+      this.simGameOver = false;
+      this.speedMultiplier = 1;
+      this.currentTick = 0;
+      this.lastState = null;
+
+      this._initPanHandlers();
+      this._startAnimLoop();
+    }
+
+    _applyViewBox() {
+      const w = 1000 / this.zoom;
+      const h = 600 / this.zoom;
+      const x = Math.max(-200, Math.min(1000 - w + 200, (1000 - w) / 2 + this.panX));
+      const y = Math.max(-150, Math.min(600 - h + 150, (600 - h) / 2 + this.panY));
+      this.svg.setAttribute("viewBox", `${x} ${y} ${w} ${h}`);
+    }
+
+    _initPanHandlers() {
+      if (!this.svg) return;
+      this.svg.addEventListener("mousedown", (e) => {
+        if (e.target.closest(".aircraft-node")) return;
+        this._isPanning = true;
+        this.svg.classList.add("is-panning");
+        this._panStart = { x: e.clientX, y: e.clientY, panX: this.panX, panY: this.panY };
+      });
+      window.addEventListener("mousemove", (e) => {
+        if (!this._isPanning) return;
+        const rect = this.svg.getBoundingClientRect();
+        const scaleX = (1000 / this.zoom) / Math.max(1, rect.width);
+        const scaleY = (600 / this.zoom) / Math.max(1, rect.height);
+        this.panX = this._panStart.panX - (e.clientX - this._panStart.x) * scaleX;
+        this.panY = this._panStart.panY - (e.clientY - this._panStart.y) * scaleY;
+        this._applyViewBox();
+      });
+      window.addEventListener("mouseup", () => {
+        if (this._isPanning) {
+          this._isPanning = false;
+          this.svg.classList.remove("is-panning");
+        }
+      });
+    }
+
+    setZoom(delta) {
+      this.zoom = Math.max(0.8, Math.min(2.2, this.zoom + delta));
+      this._applyViewBox();
+    }
+
+    resetZoom() {
+      this.zoom = 1.0;
+      this.panX = 0;
+      this.panY = 0;
+      this._applyViewBox();
+    }
+
+    setLayerVisibility(layer, visible) {
+      this.visibility[layer] = Boolean(visible);
+      if (this.taxiwayGroup) {
+        this.taxiwayGroup.style.display = this.visibility.taxiways ? "" : "none";
+      }
+      if (this.routeLayer) {
+        this.routeLayer.style.display = this.visibility.routes ? "" : "none";
+      }
+      if (this.trailLayer) {
+        this.trailLayer.style.display = this.visibility.trails ? "" : "none";
+      }
+      if (this.lastState) {
+        this.renderAircraft(this.lastState.flights, this.lastSelectedFlightId);
+      }
+    }
+
+    _startAnimLoop() {
+      const tickFrame = (now) => {
+        if (!this.simRunning || this.simGameOver || document.hidden) {
+          requestAnimationFrame(tickFrame);
+          return;
+        }
+        for (const [fid, track] of this.flightTracks.entries()) {
