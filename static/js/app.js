@@ -818,3 +818,343 @@
     const height = Math.max(220, (maxDepth + 1) * rowH + 40);
 
     const inorderIdx = new Map();
+    (bst.inorder || []).forEach((item, idx) => inorderIdx.set(`${item.scheduled_time}|${item.flight_id}`, idx));
+    const coords = new Map();
+    nodes.forEach((n) => {
+      const key = `${n.scheduled_time}|${n.flight_id}`;
+      const ix = inorderIdx.has(key) ? inorderIdx.get(key) : 0;
+      const x = 44 + ((ix + 0.5) / total) * (width - 88);
+      const y = 32 + n.depth * rowH;
+      coords.set(n.flight_id, [x, y]);
+    });
+
+    const edgesSvg = nodes
+      .map((n) => {
+        const p = coords.get(n.flight_id);
+        let out = "";
+        if (n.left && coords.has(n.left)) {
+          const c = coords.get(n.left);
+          out += `<line x1="${p[0]}" y1="${p[1]}" x2="${c[0]}" y2="${c[1]}" stroke="#2a4569" stroke-width="1.5"/>`;
+        }
+        if (n.right && coords.has(n.right)) {
+          const c = coords.get(n.right);
+          out += `<line x1="${p[0]}" y1="${p[1]}" x2="${c[0]}" y2="${c[1]}" stroke="#2a4569" stroke-width="1.5"/>`;
+        }
+        return out;
+      })
+      .join("");
+
+    const nodesSvg = nodes
+      .map((n) => {
+        const [x, y] = coords.get(n.flight_id);
+        const key = `${n.scheduled_time}|${n.flight_id}`;
+        return `<g data-bst-key="${escapeHtml(key)}">
+          <rect x="${x - 32}" y="${y - 16}" width="64" height="32" rx="6" fill="#0f1e34" stroke="#38bdf8" stroke-width="1.2"/>
+          <text x="${x}" y="${y - 2}" text-anchor="middle" fill="#f8fafc" font-size="10" font-weight="700" font-family="JetBrains Mono, monospace">${escapeHtml(n.flight_id)}</text>
+          <text class="bst-sub-lbl" data-time="${escapeHtml(n.scheduled_time)}" x="${x}" y="${y + 10}" text-anchor="middle" fill="#94a3b8" font-size="8.5" font-family="JetBrains Mono, monospace">${escapeHtml(n.scheduled_time)}</text>
+        </g>`;
+      })
+      .join("");
+
+    return `<div class="dsa-svg-box"><svg viewBox="0 0 ${width} ${height}" style="width:100%;min-width:${width}px;height:${height}px;background:#070e1b;border-radius:8px;border:1px solid #1e3252;">${edgesSvg}${nodesSvg}</svg></div>`;
+  }
+
+  function renderDsaLab(d) {
+    const useDemo = state.dsaMode === "demo" && state.demoViz;
+    const dsa = useDemo ? state.demoViz : (d.dsa_viz || {});
+    const liveGraph = (d.dsa_viz && d.dsa_viz.airport_graph) || {};
+    const bannerEl = document.getElementById("dsa-demo-banner");
+    if (bannerEl) {
+      if (state.lastDemoBanner) {
+        bannerEl.classList.remove("hidden");
+        setHtmlIfChanged(bannerEl, state.lastDemoBanner);
+      } else {
+        bannerEl.classList.add("hidden");
+      }
+    }
+
+    // 1. FIFO Queue
+    const fifo = dsa.departure_queue || { items: [], size: 0, recent_operations: [] };
+    document.getElementById("dsa-fifo-meta").textContent = `Size: ${fifo.size ?? 0}`;
+    const fifoViz = document.getElementById("dsa-fifo-viz");
+    setHtmlIfChanged(
+      fifoViz,
+      !fifo.items || fifo.items.length === 0
+        ? `<span class="fifo-marker">FRONT</span><span class="muted-text">Queue Empty</span><span class="fifo-marker">REAR</span>`
+        : `<span class="fifo-marker">FRONT</span>${fifo.items
+            .map((fid, i) => `<div class="fifo-block ${i === 0 ? "dsa-anim-pop" : ""}"><span class="muted-text mono">${i === 0 ? "FRONT (0)" : i === fifo.items.length - 1 ? `REAR (${i})` : `idx ${i}`}</span><strong class="mono text-green">${escapeHtml(fid)}</strong></div>`)
+            .join(`<span class="fifo-arrow">&rarr;</span>`)}<span class="fifo-marker">REAR</span>`
+    );
+    setHtmlIfChanged(
+      document.getElementById("dsa-fifo-ops"),
+      (fifo.recent_operations || [])
+        .slice(0, 5)
+        .map((op) => `<span class="badge-muted">${escapeHtml(op)}</span>`)
+        .join("")
+    );
+
+    // 2. Priority Queue
+    const pq = dsa.landing_priority_queue || { heap: [], sorted: [], size: 0 };
+    document.getElementById("dsa-pq-meta").textContent = `Heap Size: ${pq.size ?? 0}`;
+    setHtmlIfChanged(
+      document.getElementById("dsa-pq-heap"),
+      (pq.heap || []).length
+        ? pq.heap
+            .map((n, idx) => `<div class="heap-node ${n.priority === 1 ? "p1" : n.priority === 2 ? "p2" : ""}">
+              <span class="muted-text mono">heap[${idx}]</span>
+              <strong class="mono">${escapeHtml(n.flight_id)}</strong>
+              <span class="mono" style="font-size:11px">P${escapeHtml(n.priority)} · seq ${escapeHtml(n.seq)}</span>
+            </div>`)
+            .join("")
+        : `<span class="muted-text">Heap Empty</span>`
+    );
+    setHtmlIfChanged(
+      document.getElementById("dsa-pq-sorted"),
+      (pq.sorted || []).length
+        ? pq.sorted
+            .map((n, idx) => `<div class="heap-node ${n.priority === 1 ? "p1" : n.priority === 2 ? "p2" : ""}">
+              <span class="muted-text mono">#${idx + 1}</span>
+              <strong class="mono">${escapeHtml(n.flight_id)}</strong>
+              ${priorityBadge(n.priority)}
+            </div>`)
+            .join("")
+        : `<span class="muted-text">No waiting arrivals</span>`
+    );
+
+    const treeEl = document.getElementById("dsa-pq-tree");
+    if (treeEl) {
+      const heapArr = pq.heap || [];
+      if (!heapArr.length) {
+        setHtmlIfChanged(treeEl, `<span class="muted-text">Heap Tree Empty</span>`);
+      } else {
+        const levels = [];
+        let start = 0;
+        let count = 1;
+        while (start < heapArr.length) {
+          levels.push(heapArr.slice(start, start + count).map((node, offset) => ({ node, idx: start + offset })));
+          start += count;
+          count *= 2;
+        }
+        setHtmlIfChanged(
+          treeEl,
+          levels
+            .map(
+              (lvl) => `<div class="heap-tree-level">${lvl
+                .map(({ node, idx }) => {
+                  const pCls = node.priority === 1 ? "p1" : node.priority === 2 ? "p2" : "";
+                  const pIdx = node.parent_index != null ? `P:${node.parent_index}` : "ROOT";
+                  const lIdx = node.left_child != null ? `L:${node.left_child}` : "L:-";
+                  const rIdx = node.right_child != null ? `R:${node.right_child}` : "R:-";
+                  return `<div class="heap-tree-node ${pCls}">
+                    <span class="muted-text mono">[${idx}] ${pIdx}</span>
+                    <strong class="mono">${escapeHtml(node.flight_id)} (P${escapeHtml(node.priority)})</strong>
+                    <span class="muted-text mono">${lIdx} · ${rIdx}</span>
+                  </div>`;
+                })
+                .join("")}</div>`
+            )
+            .join("")
+        );
+      }
+    }
+
+    // 3. HashMap + Educational Separate Chaining Demo
+    const reg = dsa.flight_registry || { buckets: [], educational_chaining_demo: [] };
+    const q = (state.dsaHashQuery || "").trim().toUpperCase();
+    const traceEl = document.getElementById("dsa-hash-trace");
+    if (traceEl) {
+      setHtmlIfChanged(
+        traceEl,
+        state.hashTrace
+          ? `<span class="badge-cyan">${escapeHtml(state.hashTrace.label)}</span> <span class="muted-text">${escapeHtml(state.hashTrace.message)}</span>`
+          : `<span class="muted-text">Enter a Flight ID above and click Search, Insert, Update, or Delete to trace O(1) bucket placement.</span>`
+      );
+    }
+    const nonEmpty = (reg.buckets || []).filter((b) => b.entries && b.entries.length > 0);
+    setHtmlIfChanged(
+      document.getElementById("dsa-hashmap-viz"),
+      nonEmpty.length
+        ? nonEmpty
+            .map((b) => {
+              const traceMatch = state.hashTrace && state.hashTrace.bucket_index === b.bucket;
+              const match = traceMatch || (q && b.entries.some((e) => (e.key || e.flight_id || "").toUpperCase().includes(q)));
+              return `<div class="hash-bucket ${match ? "highlighted" : ""}">
+                <div class="bucket-header"><span>Bucket [${b.bucket}]</span><span>${b.entries.length} key(s)</span></div>
+                ${b.entries
+                  .map((e) => {
+                    const k = e.key || e.flight_id || "";
+                    return `<div class="bucket-entry"><strong class="mono">${escapeHtml(k)}</strong><span class="muted-text">${escapeHtml(e.status)}</span></div>`;
+                  })
+                  .join("")}
+              </div>`;
+            })
+            .join("")
+        : `<p class="muted-text">HashMap empty.</p>`
+    );
+
+    const chainEl = document.getElementById("dsa-chaining-demo");
+    if (chainEl) {
+      const chainDemo = reg.educational_chaining_demo;
+      const chainBuckets = Array.isArray(chainDemo)
+        ? chainDemo
+        : (chainDemo && chainDemo.buckets) || [];
+      setHtmlIfChanged(
+        chainEl,
+        chainBuckets.length
+          ? chainBuckets
+              .map(
+                (b) => `<div class="hash-bucket">
+                  <div class="bucket-header"><span>Chain [${b.bucket}]</span><span>${(b.chain || []).length} node(s)</span></div>
+                  ${
+                    (b.chain || []).length
+                      ? b.chain
+                          .map((item) => {
+                            const k = typeof item === "string" ? item : item.key || item.flight_id || "";
+                            return `<div class="bucket-entry"><strong class="mono text-cyan">${escapeHtml(k)}</strong><span class="muted-text mono">node</span></div>`;
+                          })
+                          .join("")
+                      : `<span class="muted-text mono" style="font-size:11px;">null</span>`
+                  }
+                </div>`
+              )
+              .join("")
+          : `<p class="muted-text">No chaining demo data.</p>`
+      );
+    }
+
+    // 4. Undo Stack
+    const stack = dsa.undo_stack || { items: [], size: 0, max_size: 25, recent_operations: [] };
+    document.getElementById("dsa-stack-meta").textContent = `Depth: ${stack.size ?? 0} / ${stack.max_size ?? 25}`;
+    setHtmlIfChanged(
+      document.getElementById("dsa-stack-viz"),
+      !stack.items || stack.items.length === 0
+        ? `<span class="fifo-marker">TOP</span><span class="muted-text">Stack Empty</span><span class="fifo-marker">BOTTOM</span>`
+        : `<span class="fifo-marker">TOP</span>${stack.items
+            .map((item, i) => `<div class="fifo-block ${i === 0 ? "dsa-anim-pop" : ""}"><span class="muted-text mono">${i === 0 ? "TOP (Next Undo)" : `-${i}`}</span><strong class="mono text-amber">${escapeHtml(item.action)}</strong></div>`)
+            .join(`<span class="fifo-arrow">&darr;</span>`)}<span class="fifo-marker">BOTTOM</span>`
+    );
+    setHtmlIfChanged(
+      document.getElementById("dsa-stack-ops"),
+      (stack.recent_operations || [])
+        .slice(0, 5)
+        .map((op) => `<span class="badge-muted">${escapeHtml(op)}</span>`)
+        .join("")
+    );
+
+    // 5. Graph (Interactive Map + Dijkstra/BFS/DFS trace + Adjacency List / Matrix / Edge List)
+    const graph = dsa.airport_graph || liveGraph || {
+      node_count: 0,
+      edge_count: 0,
+      last_route: null,
+      bfs_sample: [],
+      reachable_count: 0,
+      adjacency: {},
+      adjacency_matrix: { nodes: [], matrix: [] },
+      edge_list: [],
+    };
+    const startSel = document.getElementById("demo-graph-start");
+    const targetSel = document.getElementById("demo-graph-target");
+    const adjKeys = Object.keys(graph.adjacency || {});
+    if (startSel && adjKeys.length && startSel.options.length !== adjKeys.length) {
+      const prevS = startSel.value || "DEP-Q-1";
+      const prevT = targetSel ? targetSel.value || "HOLD-SHORT-27L" : "HOLD-SHORT-27L";
+      const opts = adjKeys.map((n) => `<option value="${escapeHtml(n)}">${escapeHtml(n)}</option>`).join("");
+      startSel.innerHTML = opts;
+      if (targetSel) targetSel.innerHTML = opts;
+      if (adjKeys.includes(prevS)) startSel.value = prevS;
+      if (targetSel && adjKeys.includes(prevT)) targetSel.value = prevT;
+    }
+
+    document.getElementById("dsa-graph-meta").textContent = `Nodes: ${graph.node_count ?? 0} · Edges: ${graph.edge_count ?? 0} · DFS Reachable: ${graph.reachable_count ?? 0}`;
+    const gTraceEl = document.getElementById("dsa-graph-trace");
+    if (gTraceEl) {
+      if (state.graphTrace) {
+        const gt = state.graphTrace;
+        const steps = gt.steps || [];
+        const curIdx = Math.min(state.graphTraceStep, Math.max(0, steps.length - 1));
+        const curStep = steps[curIdx];
+        const pathTxt = (gt.path || []).length ? gt.path.join(" → ") : "—";
+        setHtmlIfChanged(
+          gTraceEl,
+          `<span class="badge-cyan">${escapeHtml(gt.algorithm)} (${curIdx + 1}/${Math.max(1, steps.length)})</span> ${curStep ? `<span>Current: <strong class="text-amber">${escapeHtml(curStep.current)}</strong>${curStep.distance != null ? ` (dist=${curStep.distance})` : ""}</span>` : ""} · <span class="text-green">Path: ${escapeHtml(pathTxt)}${gt.distance != null ? ` (Cost ${gt.distance})` : ""}</span>`
+        );
+      } else {
+        const route = graph.last_route;
+        setHtmlIfChanged(
+          gTraceEl,
+          route
+            ? `<span class="badge-green">LIVE ROUTE (${escapeHtml(route.flight_id)})</span> <span class="text-cyan">${escapeHtml((route.path || []).join(" → "))}</span> · Dist: ${escapeHtml(route.distance)}`
+            : `<span class="muted-text">Select Start &amp; Target nodes above and run Dijkstra, BFS, or DFS step-by-step.</span>`
+        );
+      }
+    }
+
+    let graphBodyHtml = "";
+    if (state.graphTab === "visual") {
+      graphBodyHtml = renderGraphSvg(graph, state.graphTrace, state.graphTraceStep);
+    } else if (state.graphTab === "matrix") {
+      const mData = graph.adjacency_matrix || { nodes: [], matrix: [] };
+      const nodes = (mData.nodes || []).slice(0, 12);
+      const matrix = mData.matrix || [];
+      graphBodyHtml = nodes.length
+        ? `<div class="table-wrap"><table class="data-table matrix-table">
+            <thead><tr><th>Node</th>${nodes.map((n) => `<th>${escapeHtml(n)}</th>`).join("")}</tr></thead>
+            <tbody>${nodes
+              .map((rowNode, rIdx) => {
+                const row = (matrix[rIdx] || []).slice(0, nodes.length);
+                return `<tr><th>${escapeHtml(rowNode)}</th>${row
+                  .map((val) => `<td class="${val > 0 ? "matrix-cell-active" : "muted-text"}">${val > 0 ? escapeHtml(val) : "0"}</td>`)
+                  .join("")}</tr>`;
+              })
+              .join("")}</tbody>
+          </table></div>`
+        : `<p class="muted-text">No matrix data.</p>`;
+    } else if (state.graphTab === "edges") {
+      const edges = graph.edge_list || [];
+      graphBodyHtml = edges.length
+        ? `<div class="dsa-ops-log mono">${edges
+            .slice(0, 24)
+            .map((e) => `<span class="badge-muted">${escapeHtml(e.from || e[0])} &harr; ${escapeHtml(e.to || e[1])} (${escapeHtml(e.weight ?? e[2])})</span>`)
+            .join("")}</div>`
+        : `<p class="muted-text">No edges.</p>`;
+    } else {
+      graphBodyHtml = Object.entries(graph.adjacency || {})
+        .slice(0, 8)
+        .map(([node, nbrs]) => `<div class="queue-row"><strong class="mono text-cyan">${escapeHtml(node)}</strong><span class="muted-text mono" style="font-size:11px">${nbrs.map((n) => `${escapeHtml(n.to)}(${n.weight})`).join(", ")}</span></div>`)
+        .join("");
+    }
+    setHtmlIfChanged(document.getElementById("dsa-graph-viz"), graphBodyHtml);
+
+    // 6. Schedule BST (Tree View, In-Order, Pre-Order, Post-Order)
+    const bst = dsa.schedule_bst || { size: 0, root: null, nodes: [], inorder: [], preorder: [], postorder: [] };
+    document.getElementById("dsa-bst-meta").textContent = `Nodes: ${bst.size ?? 0} · Root: ${bst.root || "None"}`;
+    const bstVizEl = document.getElementById("dsa-bst-viz");
+    const treeHtml = renderBstTreeSvg(bst, state.bstTrace);
+    if (state.bstTab === "tree") {
+      setHtmlIfChanged(bstVizEl, treeHtml);
+    } else {
+      const travList =
+        state.bstTab === "preorder"
+          ? bst.preorder || []
+          : state.bstTab === "postorder"
+          ? bst.postorder || []
+          : bst.inorder || [];
+      const seqHtml = travList.length
+        ? `<div class="fifo-visualizer" style="margin-top:8px;">${travList
+            .map((n) => `<div class="fifo-block" data-bst-key="${escapeHtml(n.scheduled_time)}|${escapeHtml(n.flight_id)}"><span class="muted-text mono">${escapeHtml(n.scheduled_time)}</span><strong class="mono text-green">${escapeHtml(n.flight_id)}</strong><span class="muted-text" style="font-size:10px">${escapeHtml(n.status)}</span></div>`)
+            .join(`<span class="fifo-arrow">&rarr;</span>`)}</div>`
+        : `<p class="muted-text">BST is empty.</p>`;
+      setHtmlIfChanged(bstVizEl, treeHtml + seqHtml);
+    }
+    if (state.bstTrace) {
+      applyBstHighlight(state.bstTrace, state.bstAnimStep);
+    }
+  }
+
+  function renderReportsView(d) {
+    const s = d.stats || {};
+    document.getElementById("rep-landings").textContent = s.completed_landings ?? 0;
+    document.getElementById("rep-departures").textContent = s.completed_departures ?? 0;
+    document.getElementById("rep-resolved").textContent = s.resolved_emergencies ?? 0;
+    document.getElementById("rep-div-crash").textContent = `${s.diverted_count ?? 0} / ${s.crashed_count ?? 0}`;
+    document.getElementById("reports-breakdown").innerHTML = `
