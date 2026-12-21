@@ -253,3 +253,138 @@
           return;
         }
         for (const [fid, track] of this.flightTracks.entries()) {
+          const group = this.aircraftNodes.get(fid);
+          if (!group) continue;
+
+          const f = track.flight;
+          const waypoints = f.route_waypoints;
+          let drawX = f.x ?? 500;
+          let drawY = f.y ?? 300;
+          let drawHeading = f.heading ?? 90;
+
+          if (Array.isArray(waypoints) && waypoints.length >= 2) {
+            let speed = Number(f.speed_px_per_sec) || 0;
+            if (f.movement_phase === "TAKEOFF_ROLL") {
+              speed = Math.min(115, Math.max(speed, 45));
+            }
+            const activeMove = this.simRunning && !this.simGameOver && !f.held_by_controller && speed > 0;
+            const elapsedSec = activeMove ? Math.min(1.2, Math.max(0, (now - track.syncTime) / 1000)) : 0;
+            const rateAdj = track.rateAdj ?? 1.0;
+            const candidateDist = track.baseDist + speed * this.speedMultiplier * rateAdj * elapsedSec;
+            const totalLen = computeBaseDistance(waypoints, waypoints.length - 1, 1);
+            const overshootCap =
+              f.movement_phase === "TAKEOFF_ROLL" || f.movement_phase === "CLIMB_OUT" || f.movement_phase === "FINAL_APPROACH"
+                ? totalLen + 18
+                : totalLen;
+            const clampedDist = Math.min(overshootCap, Math.max(track.renderedDist, candidateDist));
+            track.renderedDist = clampedDist;
+
+            const sampled = samplePolylineAtDistance(waypoints, Math.min(totalLen, clampedDist), drawHeading);
+            if (sampled) {
+              drawX = sampled.x;
+              drawY = sampled.y;
+              drawHeading = sampled.heading;
+              if (clampedDist > totalLen) {
+                const extra = clampedDist - totalLen;
+                const rad = ((drawHeading - 90) * Math.PI) / 180;
+                drawX += Math.cos(rad) * extra;
+                drawY += Math.sin(rad) * extra;
+              }
+              track.lastDrawnPos = [drawX, drawY];
+            }
+          } else if (
+            f.movement_phase === "HOLDING" &&
+            this.simRunning &&
+            !this.simGameOver &&
+            !f.held_by_controller
+          ) {
+            const shapeHash = fid.split("").reduce((acc, ch) => acc + ch.charCodeAt(0), 0);
+            const shape = shapeHash % 4;
+            const orbitSpeed = 1.25 * Math.min(2.4, this.speedMultiplier);
+            const angle = (now / 1000) * orbitSpeed + shapeHash * 0.6;
+            const cx = f.x ?? 500;
+            const cy = f.y ?? 300;
+            let dx = 0;
+            let dy = 0;
+            let vx = 1;
+            let vy = 0;
+            if (shape === 0) {
+              // Racetrack / horizontal oval hold
+              dx = 16 * Math.cos(angle);
+              dy = 7.5 * Math.sin(angle);
+              vx = -16 * Math.sin(angle);
+              vy = 7.5 * Math.cos(angle);
+            } else if (shape === 1) {
+              // Figure-8 / bowtie hold
+              dx = 15 * Math.sin(angle);
+              dy = 7.5 * Math.sin(2 * angle);
+              vx = 15 * Math.cos(angle);
+              vy = 15 * Math.cos(2 * angle);
+            } else if (shape === 2) {
+              // Tilted elliptical orbit (25 deg)
+              const cosT = 0.906;
+              const sinT = 0.423;
+              const u = 14 * Math.cos(angle);
+              const v = 8 * Math.sin(angle);
+              const du = -14 * Math.sin(angle);
+              const dv = 8 * Math.cos(angle);
+              dx = u * cosT - v * sinT;
+              dy = u * sinT + v * cosT;
+              vx = du * cosT - dv * sinT;
+              vy = du * sinT + dv * cosT;
+            } else {
+              // Circular hold
+              dx = 10 * Math.cos(angle);
+              dy = 10 * Math.sin(angle);
+              vx = -10 * Math.sin(angle);
+              vy = 10 * Math.cos(angle);
+            }
+            drawX = cx + dx;
+            drawY = cy + dy;
+            drawHeading = Math.round(((Math.atan2(vy, vx) * 180) / Math.PI + 90 + 360) % 360);
+          }
+
+          group.style.transform = `translate(${drawX}px, ${drawY}px)`;
+          const iconG = group._iconG;
+          if (iconG) {
+            iconG.setAttribute("transform", `rotate(${drawHeading}) scale(1.2)`);
+          }
+
+          if (
+            this.visibility.trails &&
+            this.trailLayer &&
+            f.movement_phase !== "OUTSIDE_RADAR" &&
+            f.movement_phase !== "QUEUED_FOR_DEPARTURE" &&
+            f.movement_phase !== "AT_STAND" &&
+            f.movement_phase !== "HOLDING" &&
+            f.status !== "Scheduled" &&
+            f.status !== "Departed" &&
+            f.status !== "Diverted"
+          ) {
+            const hist = this.trailHistory.get(fid) || [];
+            const last = hist[hist.length - 1];
+            const rx = Math.round(drawX * 10) / 10;
+            const ry = Math.round(drawY * 10) / 10;
+            if (!last || Math.hypot(rx - last[0], ry - last[1]) >= 16) {
+              hist.push([rx, ry]);
+              if (hist.length > 24) hist.shift();
+              this.trailHistory.set(fid, hist);
+            }
+            if (now - (track._lastTrailDraw || 0) >= 50) {
+              track._lastTrailDraw = now;
+              const polyEl = this.trailNodes.get(fid);
+              if (polyEl && hist.length >= 1) {
+                const pts = [...hist, [rx, ry]].map((p) => `${p[0]},${p[1]}`).join(" ");
+                polyEl.setAttribute("points", pts);
+              }
+            }
+          }
+        }
+        requestAnimationFrame(tickFrame);
+      };
+      requestAnimationFrame(tickFrame);
+    }
+
+    renderInfrastructure(airport, flights) {
+      const cfg = airport || DEFAULT_AIRPORT;
+
