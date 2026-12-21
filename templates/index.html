@@ -678,3 +678,321 @@
                 <h2 class="panel-title">Interactive DSA Visualization Lab (Live State + Isolated Sandbox Demos)</h2>
                 <p class="panel-subtitle">Switch between <strong>Live Sync</strong> (real-time airport structures) and <strong>Interactive Demo</strong> (step-by-step operations with Before/After states without mutating the running simulation).</p>
               </div>
+              <div class="radar-header-controls">
+                <div class="view-toggle-group" id="dsa-mode-tabs">
+                  <button class="toggle-pill active" data-dsa-mode="live">Live Simulation</button>
+                  <button class="toggle-pill" data-dsa-mode="demo">Interactive Demo</button>
+                </div>
+                <button class="btn btn-secondary btn-xs" id="btn-dsa-sync">Sync Demo from Live</button>
+              </div>
+            </div>
+            <div id="dsa-demo-banner" class="dsa-ops-log mono hidden" style="margin-top:8px;"></div>
+          </div>
+
+          <div class="dsa-grid">
+            <div class="panel">
+              <div class="panel-header">
+                <div>
+                  <h2 class="panel-title">1. Departure FIFO Queue (<code class="mono">AirportQueue · collections.deque</code>)</h2>
+                  <p class="panel-subtitle">Module: <code class="mono">dsa/queue_ds.py</code> &rarr; <code class="mono">DepartureManager</code> · Enqueue/Dequeue O(1).</p>
+                </div>
+                <span class="badge-green mono" id="dsa-fifo-meta">Size: 0</span>
+              </div>
+              <div class="dsa-demo-controls">
+                <input type="text" id="demo-q-fid" class="input-text mono" placeholder="Flight ID (e.g. D901)" style="max-width:150px;">
+                <button class="btn btn-primary btn-xs" id="btn-demo-q-enq">Enqueue (REAR)</button>
+                <button class="btn btn-secondary btn-xs" id="btn-demo-q-deq">Dequeue (FRONT)</button>
+              </div>
+              <div class="fifo-visualizer" id="dsa-fifo-viz"></div>
+              <div class="dsa-ops-log mono" id="dsa-fifo-ops"></div>
+            </div>
+
+            <div class="panel">
+              <div class="panel-header">
+                <div>
+                  <h2 class="panel-title">2. Landing Priority Queue (<code class="mono">LandingPriorityQueue · heapq Min-Heap</code>)</h2>
+                  <p class="panel-subtitle">Module: <code class="mono">dsa/priority_queue.py</code> &rarr; <code class="mono">LandingManager</code> · Push/Pop/Lazy Update O(log n).</p>
+                </div>
+                <span class="badge-cyan mono" id="dsa-pq-meta">Heap Size: 0</span>
+              </div>
+              <div class="dsa-demo-controls">
+                <input type="text" id="demo-pq-fid" class="input-text mono" placeholder="Flight ID (e.g. A881)" style="max-width:130px;">
+                <select id="demo-pq-prio" class="input-select" style="max-width:140px;">
+                  <option value="3">P3 Normal</option>
+                  <option value="2">P2 Low Fuel</option>
+                  <option value="1">P1 Emergency</option>
+                </select>
+                <button class="btn btn-primary btn-xs" id="btn-demo-pq-push">Push</button>
+                <button class="btn btn-danger btn-xs" id="btn-demo-pq-esc">Escalate Emergency</button>
+                <button class="btn btn-secondary btn-xs" id="btn-demo-pq-pop">Pop Min</button>
+              </div>
+              <div class="pq-split">
+                <div>
+                  <h3 class="section-mini-title">Active Min-Heap Array (Index 0 = Root)</h3>
+                  <div class="heap-array-viz" id="dsa-pq-heap"></div>
+                </div>
+                <div>
+                  <h3 class="section-mini-title">Sorted Clearance Order</h3>
+                  <div class="sorted-pq-viz" id="dsa-pq-sorted"></div>
+                </div>
+              </div>
+              <div>
+                <h3 class="section-mini-title">Binary Min-Heap Tree (Parent / Left / Right Indices)</h3>
+                <div class="heap-tree-viz" id="dsa-pq-tree"></div>
+              </div>
+            </div>
+
+            <div class="panel">
+              <div class="panel-header">
+                <div>
+                  <h2 class="panel-title">3. Flight Registry HashMap (<code class="mono">FlightRegistry · dict</code>)</h2>
+                  <p class="panel-subtitle">Module: <code class="mono">dsa/flight_registry.py</code> &rarr; <code class="mono">FlightManager</code> · O(1) average lookup/update/delete.</p>
+                </div>
+                <div class="search-bar-row compact">
+                  <input type="text" id="dsa-hash-search" class="input-text mono" placeholder="Flight ID (Lookup/CRUD)...">
+                </div>
+              </div>
+              <div class="dsa-demo-controls">
+                <button class="btn btn-primary btn-xs" id="btn-demo-hash-search">Search O(1)</button>
+                <button class="btn btn-secondary btn-xs" id="btn-demo-hash-insert">Insert</button>
+                <button class="btn btn-secondary btn-xs" id="btn-demo-hash-update">Update Status</button>
+                <button class="btn btn-danger btn-xs" id="btn-demo-hash-delete">Delete</button>
+              </div>
+              <div id="dsa-hash-trace" class="dsa-ops-log mono" style="margin-bottom:8px;"></div>
+              <div class="hashmap-viz" id="dsa-hashmap-viz"></div>
+              <div class="chaining-demo-section">
+                <h3 class="section-mini-title">Separate Chaining Collision Buckets (8 Buckets · Polynomial Hash % 8)</h3>
+                <div class="hashmap-viz" id="dsa-chaining-demo"></div>
+              </div>
+            </div>
+
+            <div class="panel">
+              <div class="panel-header">
+                <div>
+                  <h2 class="panel-title">4. Controller Undo Stack (<code class="mono">UndoStack · LIFO</code>)</h2>
+                  <p class="panel-subtitle">Module: <code class="mono">dsa/stack_ds.py</code> &rarr; <code class="mono">SimulationEngine</code> · Push/Pop O(1).</p>
+                </div>
+                <span class="badge-amber mono" id="dsa-stack-meta">Depth: 0 / 25</span>
+              </div>
+              <div class="dsa-demo-controls">
+                <input type="text" id="demo-stack-action" class="input-text mono" placeholder="Action label (e.g. Assign RWY-09L)" style="max-width:210px;">
+                <button class="btn btn-primary btn-xs" id="btn-demo-stack-push">PUSH</button>
+                <button class="btn btn-secondary btn-xs" id="btn-demo-stack-pop">POP (LIFO)</button>
+              </div>
+              <div class="fifo-visualizer" id="dsa-stack-viz"></div>
+              <div class="dsa-ops-log mono" id="dsa-stack-ops"></div>
+            </div>
+
+            <div class="panel">
+              <div class="panel-header">
+                <div>
+                  <h2 class="panel-title">5. Airport Taxiway Graph (<code class="mono">AirportGraph · Dijkstra, BFS, DFS</code>)</h2>
+                  <p class="panel-subtitle">Module: <code class="mono">dsa/graph_ds.py</code> &rarr; Actual airport taxiway network · Step-by-step Dijkstra, BFS &amp; DFS.</p>
+                </div>
+                <div class="radar-header-controls">
+                  <div class="view-toggle-group" id="dsa-graph-tabs">
+                    <button class="toggle-pill active" data-graph-tab="visual">Interactive Map</button>
+                    <button class="toggle-pill" data-graph-tab="list">Adjacency List</button>
+                    <button class="toggle-pill" data-graph-tab="matrix">Adjacency Matrix</button>
+                    <button class="toggle-pill" data-graph-tab="edges">Edge List</button>
+                  </div>
+                  <span class="badge-cyan mono" id="dsa-graph-meta">Nodes: 0 · Edges: 0</span>
+                </div>
+              </div>
+              <div class="dsa-demo-controls">
+                <select id="demo-graph-start" class="input-select mono" style="max-width:165px;"></select>
+                <select id="demo-graph-target" class="input-select mono" style="max-width:165px;"></select>
+                <button class="btn btn-primary btn-xs" id="btn-demo-graph-dijkstra">Run Dijkstra</button>
+                <button class="btn btn-secondary btn-xs" id="btn-demo-graph-bfs">Run BFS</button>
+                <button class="btn btn-secondary btn-xs" id="btn-demo-graph-dfs">Run DFS</button>
+                <button class="btn btn-ghost btn-xs" id="btn-demo-graph-step">Next Step ▶</button>
+              </div>
+              <div id="dsa-graph-trace" class="dsa-ops-log mono" style="margin-bottom:8px;"></div>
+              <div id="dsa-graph-viz"></div>
+            </div>
+
+            <div class="panel" id="dsa-bst-panel">
+              <div class="panel-header">
+                <div>
+                  <h2 class="panel-title">6. Flight Schedule BST (<code class="mono">ScheduleBST</code>)</h2>
+                  <p class="panel-subtitle">Module: <code class="mono">dsa/bst_ds.py</code> &rarr; Synchronized with flight status &amp; schedule changes.</p>
+                </div>
+                <div class="radar-header-controls">
+                  <div class="view-toggle-group" id="dsa-bst-tabs">
+                    <button class="toggle-pill active" data-bst-tab="tree">Tree View</button>
+                    <button class="toggle-pill" data-bst-tab="inorder">In-Order</button>
+                    <button class="toggle-pill" data-bst-tab="preorder">Pre-Order</button>
+                    <button class="toggle-pill" data-bst-tab="postorder">Post-Order</button>
+                  </div>
+                  <span class="badge-green mono" id="dsa-bst-meta">Nodes: 0</span>
+                  <button type="button" class="btn btn-secondary btn-xs" id="btn-bst-fullscreen" title="Toggle Full Screen">⛶ Full Screen</button>
+                </div>
+              </div>
+              <form id="bst-range-form" class="search-bar-row compact" style="margin-bottom: 8px;">
+                <input type="text" id="bst-start-time" class="input-text mono" value="14:00" placeholder="Start HH:MM">
+                <input type="text" id="bst-end-time" class="input-text mono" value="15:00" placeholder="End HH:MM">
+                <button type="submit" class="btn btn-primary btn-sm">Range Query</button>
+                <input type="text" id="demo-bst-fid" class="input-text mono" placeholder="Search anything (ID, status, time)..." style="max-width:210px;">
+                <button type="button" class="btn btn-secondary btn-sm" id="btn-demo-bst-search">Search Node</button>
+                <button type="button" class="btn btn-secondary btn-sm" id="btn-demo-bst-insert">Insert</button>
+              </form>
+              <div id="dsa-bst-range-result" class="dsa-ops-log mono" style="margin-bottom: 10px;"></div>
+              <div id="dsa-bst-viz"></div>
+            </div>
+
+            <div class="panel">
+              <div class="panel-header">
+                <h2 class="panel-title">7. Time Complexity &amp; Academic Analysis</h2>
+                <span class="badge-muted mono">HONEST COMPLEXITY</span>
+              </div>
+              <div class="table-wrap">
+                <table class="data-table">
+                  <thead>
+                    <tr>
+                      <th>Data Structure</th>
+                      <th>Operation</th>
+                      <th>Average Time</th>
+                      <th>Worst-Case / Maintenance</th>
+                      <th>ATC Module</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    <tr>
+                      <td class="mono">Queue (deque)</td>
+                      <td>Enqueue / Dequeue / Peek</td>
+                      <td class="mono text-green">O(1)</td>
+                      <td class="mono text-green">O(1)</td>
+                      <td class="mono">DepartureManager</td>
+                    </tr>
+                    <tr>
+                      <td class="mono">Priority Queue (heapq)</td>
+                      <td>Push / Pop / Lazy Update</td>
+                      <td class="mono text-cyan">O(log n)</td>
+                      <td class="mono text-amber">O(n) occasional compaction</td>
+                      <td class="mono">LandingManager</td>
+                    </tr>
+                    <tr>
+                      <td class="mono">HashMap (dict)</td>
+                      <td>Insert / Lookup / Update / Delete</td>
+                      <td class="mono text-green">O(1)</td>
+                      <td class="mono text-amber">O(n) collision/resize</td>
+                      <td class="mono">FlightManager</td>
+                    </tr>
+                    <tr>
+                      <td class="mono">Stack (LIFO)</td>
+                      <td>Push / Pop / Peek</td>
+                      <td class="mono text-green">O(1)</td>
+                      <td class="mono text-green">O(1)</td>
+                      <td class="mono">SimulationEngine (Undo)</td>
+                    </tr>
+                    <tr>
+                      <td class="mono">Graph (Adj List)</td>
+                      <td>BFS / DFS · Dijkstra</td>
+                      <td class="mono text-cyan">O(V+E) · O((V+E) log V)</td>
+                      <td class="mono text-cyan">O((V+E) log V)</td>
+                      <td class="mono">AirportGraph</td>
+                    </tr>
+                    <tr>
+                      <td class="mono">Binary Search Tree</td>
+                      <td>Insert / Search / Range</td>
+                      <td class="mono text-cyan">O(log n) / O(log n + k)</td>
+                      <td class="mono text-amber">O(n) unbalanced</td>
+                      <td class="mono">ScheduleBST</td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- ==================== REPORTS & ANALYTICS VIEW ==================== -->
+        <section id="view-reports" class="view">
+          <div class="stats-strip" id="reports-kpi-strip">
+            <div class="stat-card accent-green">
+              <div><span class="stat-label">Completed Landings</span><span class="stat-value mono" id="rep-landings">0</span></div>
+            </div>
+            <div class="stat-card accent-cyan">
+              <div><span class="stat-label">Completed Departures</span><span class="stat-value mono" id="rep-departures">0</span></div>
+            </div>
+            <div class="stat-card accent-amber">
+              <div><span class="stat-label">Emergencies Resolved</span><span class="stat-value mono" id="rep-resolved">0</span></div>
+            </div>
+            <div class="stat-card accent-purple">
+              <div><span class="stat-label">Diverted / Crashed</span><span class="stat-value mono" id="rep-div-crash">0 / 0</span></div>
+            </div>
+          </div>
+          <div class="panel">
+            <div class="panel-header">
+              <h2 class="panel-title">Airport Operational Analytics</h2>
+              <span class="badge-cyan mono">LIVE TELEMETRY</span>
+            </div>
+            <div id="reports-breakdown" class="queue-list"></div>
+          </div>
+        </section>
+
+        <!-- ==================== SETTINGS VIEW ==================== -->
+        <section id="view-settings" class="view">
+          <div class="two-col-grid">
+            <div class="panel">
+              <div class="panel-header">
+                <h2 class="panel-title">Auto-Simulation &amp; Event Generator</h2>
+                <span class="badge-cyan mono">CONFIGURABLE</span>
+              </div>
+              <form id="form-sim-settings" class="form-grid">
+                <div class="form-field">
+                  <label for="set-event-freq">Abnormal Event Frequency</label>
+                  <select id="set-event-freq" class="input-select">
+                    <option value="off">Off (Normal Operations Only)</option>
+                    <option value="low">Low (~5% per tick)</option>
+                    <option value="medium" selected>Medium (~12% per tick)</option>
+                    <option value="high">High (~25% per tick)</option>
+                  </select>
+                </div>
+                <div class="form-field">
+                  <label for="set-auto-spawn">Auto-Generate Flights</label>
+                  <select id="set-auto-spawn" class="input-select">
+                    <option value="true" selected>Enabled (Incoming &amp; Outgoing)</option>
+                    <option value="false">Disabled (Manual Only)</option>
+                  </select>
+                </div>
+                <div class="form-actions">
+                  <button type="submit" class="btn btn-primary">Apply Settings</button>
+                </div>
+              </form>
+            </div>
+
+            <div class="panel">
+              <div class="panel-header">
+                <h2 class="panel-title">Deterministic Demo Event Injector</h2>
+                <span class="badge-amber mono">TESTING &amp; VIVA</span>
+              </div>
+              <form id="form-trigger-event" class="form-grid">
+                <div class="form-field">
+                  <label for="trig-flight-select">Target Active Flight</label>
+                  <select id="trig-flight-select" class="input-select"></select>
+                </div>
+                <div class="form-field">
+                  <label for="trig-event-type">Event Type</label>
+                  <select id="trig-event-type" class="input-select">
+                    <option value="medical">Medical Emergency</option>
+                    <option value="fuel_warning">Fuel Warning (22%)</option>
+                    <option value="fuel_critical">Fuel Critical (10%)</option>
+                    <option value="technical">Technical Fault</option>
+                  </select>
+                </div>
+                <div class="form-actions">
+                  <button type="submit" class="btn btn-danger">Inject Event Now</button>
+                </div>
+              </form>
+            </div>
+          </div>
+        </section>
+      </main>
+    </div>
+  </div>
+
+  <script src="{{ url_for('static', filename='js/radar.js') }}?v=19"></script>
+  <script src="{{ url_for('static', filename='js/app.js') }}?v=19"></script>
+</body>
+</html>
