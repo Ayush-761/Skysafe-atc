@@ -1158,3 +1158,283 @@
     document.getElementById("rep-resolved").textContent = s.resolved_emergencies ?? 0;
     document.getElementById("rep-div-crash").textContent = `${s.diverted_count ?? 0} / ${s.crashed_count ?? 0}`;
     document.getElementById("reports-breakdown").innerHTML = `
+      <div class="queue-row"><span>Terminal Occupancy</span><strong class="mono text-cyan">${s.terminal_count ?? 0} / ${s.terminal_capacity ?? 8} stands</strong></div>
+      <div class="queue-row"><span>Safety Score</span><strong class="mono text-green">${s.safety_score ?? 100}%</strong></div>
+      <div class="queue-row"><span>Total Tower Score</span><strong class="mono text-amber">${s.score ?? 0} pts</strong></div>
+      <div class="queue-row"><span>Waiting Queues (Landing / Departure)</span><strong class="mono">${s.waiting_landing ?? 0} / ${s.waiting_departure ?? 0}</strong></div>`;
+  }
+
+  function renderSettingsView(d) {
+    const sim = d.simulation || {};
+    const freqEl = document.getElementById("set-event-freq");
+    const spawnEl = document.getElementById("set-auto-spawn");
+    if (freqEl && document.activeElement !== freqEl) freqEl.value = sim.event_frequency || "medium";
+    if (spawnEl && document.activeElement !== spawnEl) spawnEl.value = String(sim.auto_spawn_enabled !== false);
+
+    const trigSelect = document.getElementById("trig-flight-select");
+    const active = (d.flights || []).filter((f) => !["Landed/At Stand", "Departed", "Crashed", "Diverted"].includes(f.status));
+    const prev = trigSelect.value;
+    trigSelect.innerHTML = active.length
+      ? active.map((f) => `<option value="${escapeHtml(f.flight_id)}">${escapeHtml(f.flight_id)} (${escapeHtml(f.direction)} · ${escapeHtml(f.status)})</option>`).join("")
+      : `<option value="">No eligible active flights</option>`;
+    if (prev && active.some((f) => f.flight_id === prev)) trigSelect.value = prev;
+  }
+
+  // ==================== ACTIONS & EVENTS ====================
+  async function runAction(fn, successMsg) {
+    try {
+      const res = await fn();
+      if (successMsg) showToast(successMsg, "success");
+      await fetchState();
+      return res;
+    } catch (err) {
+      showToast(err.message, "error");
+      return null;
+    }
+  }
+
+  function bindEvents() {
+    const appShell = document.querySelector(".app-shell");
+    const toggleSidebar = (forceCollapse) => {
+      if (!appShell) return;
+      const collapsed =
+        typeof forceCollapse === "boolean"
+          ? forceCollapse
+          : !appShell.classList.contains("sidebar-collapsed");
+      appShell.classList.toggle("sidebar-collapsed", collapsed);
+      try {
+        localStorage.setItem("skysafe_sidebar_collapsed", collapsed ? "1" : "0");
+      } catch (_) {}
+    };
+    try {
+      if (localStorage.getItem("skysafe_sidebar_collapsed") === "1") {
+        toggleSidebar(true);
+      }
+    } catch (_) {}
+    const sbToggleBtn = document.getElementById("btn-sidebar-toggle");
+    if (sbToggleBtn) sbToggleBtn.addEventListener("click", () => toggleSidebar());
+    const sbCloseBtn = document.getElementById("btn-sidebar-close");
+    if (sbCloseBtn) sbCloseBtn.addEventListener("click", () => toggleSidebar(true));
+
+    document.querySelectorAll(".nav-item").forEach((btn) => {
+      btn.addEventListener("click", () => switchView(btn.dataset.view));
+    });
+
+    // Topbar utility buttons
+    document.getElementById("btn-sim-save").addEventListener("click", () =>
+      runAction(() => apiRequest("/api/sim/save", { method: "POST" }), "Simulation saved to JSON")
+    );
+    document.getElementById("btn-sim-load").addEventListener("click", () =>
+      runAction(() => apiRequest("/api/sim/load", { method: "POST" }), "Loaded saved simulation")
+    );
+    document.getElementById("btn-sim-undo").addEventListener("click", () =>
+      runAction(() => apiRequest("/api/sim/undo", { method: "POST" }), "Undid last controller action")
+    );
+    document.getElementById("btn-sim-reset").addEventListener("click", () => {
+      if (radar) radar.reset();
+      runAction(() => apiRequest("/api/sim/reset", { method: "POST" }), "Simulation reset");
+    });
+    document.getElementById("btn-gameover-reset").addEventListener("click", () => {
+      if (radar) radar.reset();
+      runAction(() => apiRequest("/api/sim/reset", { method: "POST" }), "Simulation reset");
+    });
+
+    // Simulation Control Bar
+    document.getElementById("btn-sim-start").addEventListener("click", () =>
+      runAction(() => apiRequest("/api/sim/start", { method: "POST" }), "Simulation timing started")
+    );
+    document.getElementById("btn-auto-sim").addEventListener("click", () => {
+      const isAutoOn = state.data && state.data.simulation && state.data.simulation.auto_mode && state.data.simulation.running;
+      if (isAutoOn) {
+        runAction(() => apiRequest("/api/sim/stop", { method: "POST" }), "Auto Simulation stopped");
+      } else {
+        runAction(() => apiRequest("/api/sim/auto", { method: "POST" }), "Auto Simulation ON");
+      }
+    });
+    document.getElementById("btn-sim-pause").addEventListener("click", () =>
+      runAction(() => apiRequest("/api/sim/pause", { method: "POST" }), "Simulation paused")
+    );
+    document.getElementById("btn-sim-resume").addEventListener("click", () =>
+      runAction(() => apiRequest("/api/sim/resume", { method: "POST" }), "Simulation resumed")
+    );
+    document.getElementById("btn-sim-stop").addEventListener("click", () =>
+      runAction(() => apiRequest("/api/sim/stop", { method: "POST" }), "Stopped — Manual control active")
+    );
+    document.getElementById("btn-sim-step").addEventListener("click", () =>
+      runAction(() => apiRequest("/api/sim/step", { method: "POST", body: JSON.stringify({ auto: false }) }))
+    );
+
+    document.querySelectorAll(".speed-btn").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const mult = Number(btn.dataset.speed) || 1;
+        runAction(() => apiRequest("/api/sim/speed", { method: "POST", body: JSON.stringify({ multiplier: mult }) }), `Speed set to ${mult}x`);
+      });
+    });
+
+    // Radar / List toggle & Zoom
+    document.getElementById("btn-radar-view").addEventListener("click", () => {
+      document.getElementById("btn-radar-view").classList.add("active");
+      document.getElementById("btn-list-view").classList.remove("active");
+      document.getElementById("radar-viewport-wrap").classList.remove("hidden");
+      document.getElementById("radar-list-view").classList.add("hidden");
+    });
+    document.getElementById("btn-list-view").addEventListener("click", () => {
+      document.getElementById("btn-list-view").classList.add("active");
+      document.getElementById("btn-radar-view").classList.remove("active");
+      document.getElementById("radar-viewport-wrap").classList.add("hidden");
+      document.getElementById("radar-list-view").classList.remove("hidden");
+    });
+    document.getElementById("btn-zoom-in").addEventListener("click", () => radar && radar.setZoom(0.2));
+    document.getElementById("btn-zoom-out").addEventListener("click", () => radar && radar.setZoom(-0.2));
+    document.getElementById("btn-zoom-reset").addEventListener("click", () => radar && radar.resetZoom());
+
+    // Radar Visibility Toggles
+    document.querySelectorAll(".radar-layer-toggles [data-layer]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const nextActive = !btn.classList.contains("active");
+        btn.classList.toggle("active", nextActive);
+        if (radar) radar.setLayerVisibility(btn.dataset.layer, nextActive);
+      });
+    });
+
+    // Graph & BST DSA Lab Tabs
+    document.querySelectorAll("#dsa-graph-tabs [data-graph-tab]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        state.graphTab = btn.dataset.graphTab;
+        document.querySelectorAll("#dsa-graph-tabs [data-graph-tab]").forEach((b) => b.classList.toggle("active", b === btn));
+        if (state.data) renderDsaLab(state.data);
+      });
+    });
+    document.querySelectorAll("#dsa-bst-tabs [data-bst-tab]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        state.bstTab = btn.dataset.bstTab;
+        document.querySelectorAll("#dsa-bst-tabs [data-bst-tab]").forEach((b) => b.classList.toggle("active", b === btn));
+        if (state.data) {
+          const bstData = (state.dsaMode === "demo" && state.demoViz && state.demoViz.schedule_bst) || (state.data.dsa_viz && state.data.dsa_viz.schedule_bst) || {};
+          renderDsaLab(state.data);
+          if (state.bstTab === "inorder" || state.bstTab === "preorder" || state.bstTab === "postorder") {
+            const list = bstData[state.bstTab] || [];
+            startBstAnimation({ visited: list, matches: list });
+          }
+        }
+      });
+    });
+
+    // Process Next buttons
+    document.getElementById("btn-dash-process-landing").addEventListener("click", () =>
+      runAction(() => apiRequest("/api/landing/process_next", { method: "POST" }))
+    );
+    document.getElementById("btn-arrivals-process-next").addEventListener("click", () =>
+      runAction(() => apiRequest("/api/landing/process_next", { method: "POST" }))
+    );
+    document.getElementById("btn-dash-process-departure").addEventListener("click", () =>
+      runAction(() => apiRequest("/api/departure/process_next", { method: "POST" }))
+    );
+    document.getElementById("btn-departures-process-next").addEventListener("click", () =>
+      runAction(() => apiRequest("/api/departure/process_next", { method: "POST" }))
+    );
+
+    // Selected flight manual actions
+    document.getElementById("btn-act-request-landing").addEventListener("click", () => {
+      if (state.selectedFlightId) runAction(() => apiRequest(`/api/flights/${encodeURIComponent(state.selectedFlightId)}/request_landing`, { method: "POST" }));
+    });
+    document.getElementById("btn-act-declare-emergency").addEventListener("click", () => {
+      if (!state.selectedFlightId) return;
+      const category = document.getElementById("select-emergency-category").value;
+      runAction(() => apiRequest(`/api/flights/${encodeURIComponent(state.selectedFlightId)}/emergency`, { method: "POST", body: JSON.stringify({ category }) }));
+    });
+    document.getElementById("btn-act-assign-runway").addEventListener("click", () => {
+      if (!state.selectedFlightId) return;
+      const runway_id = document.getElementById("select-assign-runway").value || null;
+      runAction(() => apiRequest(`/api/flights/${encodeURIComponent(state.selectedFlightId)}/assign_runway`, { method: "POST", body: JSON.stringify({ runway_id }) }));
+    });
+    document.getElementById("btn-act-complete-op").addEventListener("click", () => {
+      if (state.selectedFlightId) runAction(() => apiRequest(`/api/flights/${encodeURIComponent(state.selectedFlightId)}/complete_operation`, { method: "POST" }));
+    });
+    document.getElementById("btn-act-remove-flight").addEventListener("click", () => {
+      if (!state.selectedFlightId) return;
+      const id = state.selectedFlightId;
+      runAction(async () => {
+        await apiRequest(`/api/flights/${encodeURIComponent(id)}`, { method: "DELETE" });
+        state.selectedFlightId = null;
+      }, `Removed ${id}`);
+    });
+
+    // Register Flight Form
+    document.getElementById("form-register-flight").addEventListener("submit", (e) => {
+      e.preventDefault();
+      const payload = {
+        flight_id: document.getElementById("reg-flight-id").value.trim().toUpperCase(),
+        airline: document.getElementById("reg-airline").value.trim(),
+        aircraft_type: document.getElementById("reg-aircraft-type").value.trim().toUpperCase(),
+        direction: document.getElementById("reg-direction").value,
+        scheduled_time: document.getElementById("reg-scheduled-time").value.trim(),
+        priority: Number(document.getElementById("reg-priority").value),
+      };
+      runAction(async () => {
+        await apiRequest("/api/flights/register", { method: "POST", body: JSON.stringify(payload) });
+        e.target.reset();
+        document.getElementById("reg-scheduled-time").value = "14:30";
+      }, `Registered ${payload.flight_id}`);
+    });
+
+    // Search Flight
+    async function performSearch() {
+      const q = document.getElementById("flight-search-input").value.trim();
+      const box = document.getElementById("flight-search-results");
+      if (!q) {
+        box.innerHTML = `<p class="muted-text">Enter a Flight ID or prefix to query the FlightRegistry HashMap.</p>`;
+        return;
+      }
+      try {
+        const res = await apiRequest(`/api/flights/search?q=${encodeURIComponent(q)}`);
+        const matches = res.results || [];
+        box.innerHTML = matches.length
+          ? matches.map((f) => `<div class="queue-row" data-inspect-flight="${escapeHtml(f.flight_id)}"><div><strong class="mono">${escapeHtml(f.flight_id)}</strong> · ${escapeHtml(f.airline)}</div><div>${statusBadge(f.status)}</div></div>`).join("")
+          : `<p class="muted-text">No flights matching "${escapeHtml(q)}".</p>`;
+      } catch (err) {
+        showToast(err.message, "error");
+      }
+    }
+    document.getElementById("btn-flight-search").addEventListener("click", performSearch);
+    document.getElementById("flight-search-input").addEventListener("keydown", (e) => e.key === "Enter" && performSearch());
+    document.getElementById("btn-flight-search-clear").addEventListener("click", () => {
+      document.getElementById("flight-search-input").value = "";
+      document.getElementById("flight-search-results").innerHTML = `<p class="muted-text">Enter a Flight ID or prefix to query the FlightRegistry HashMap.</p>`;
+    });
+
+    // Emergency Form
+    document.getElementById("form-declare-emergency").addEventListener("submit", (e) => {
+      e.preventDefault();
+      const fid = document.getElementById("emg-flight-select").value;
+      const category = document.getElementById("emg-category-select").value;
+      if (fid) runAction(() => apiRequest(`/api/flights/${encodeURIComponent(fid)}/emergency`, { method: "POST", body: JSON.stringify({ category }) }));
+    });
+
+    // DSA HashMap & BST Range Query
+    document.getElementById("dsa-hash-search").addEventListener("input", (e) => {
+      state.dsaHashQuery = e.target.value;
+      if (state.data) renderDsaLab(state.data);
+    });
+    document.getElementById("bst-range-form").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const start = document.getElementById("bst-start-time").value.trim() || "00:00";
+      const end = document.getElementById("bst-end-time").value.trim() || "23:59";
+      try {
+        const res = await apiRequest("/api/dsa/demo", {
+          method: "POST",
+          body: JSON.stringify({ dsa: "bst", op: "range", start_time: start, end_time: end, mode: state.dsaMode }),
+        });
+        const matches = (res.trace && res.trace.matches) || [];
+        const out = document.getElementById("dsa-bst-range-result");
+        out.innerHTML = matches.length
+          ? matches.map((r) => `<span class="badge-cyan">${escapeHtml(r.scheduled_time)} · ${escapeHtml(r.flight_id)} (${escapeHtml(r.status)})</span>`).join("")
+          : `<span class="muted-text">No flights in [${escapeHtml(start)} - ${escapeHtml(end)}]</span>`;
+        if (state.data) renderDsaLab(state.data);
+        if (res.trace) startBstAnimation(res.trace);
+      } catch (err) {
+        showToast(err.message, "error");
+      }
+    });
+
+    // Settings & Deterministic Event Injector
