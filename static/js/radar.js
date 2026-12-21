@@ -1,0 +1,155 @@
+/**
+ * SKYSAFE ATC — Interactive SVG Airport Radar (viewBox 0 0 1000 600)
+ * Thin 60fps interpolator driven strictly by backend movement state:
+ *   x, y, heading, movement_phase, route_waypoints, waypoint_index,
+ *   segment_progress, speed_px_per_sec, route_id, held_by_controller.
+ * Supports Pan, Zoom, Fit-to-Airport, Visibility Toggles, Stand Occupancy, and Granular Runway States.
+ */
+(function (global) {
+  const SVG_NS = "http://www.w3.org/2000/svg";
+
+  const DEFAULT_AIRPORT = {
+    runways: [
+      { runway_id: "RWY-09L", name: "Runway 09L", status: "Available", x1: 220, y1: 125, x2: 720, y2: 125, heading: 90 },
+      { runway_id: "RWY-09R", name: "Runway 09R", status: "Available", x1: 250, y1: 195, x2: 750, y2: 195, heading: 90 },
+      { runway_id: "RWY-27L", name: "Runway 27L", status: "Available", x1: 750, y1: 445, x2: 250, y2: 445, heading: 270 },
+      { runway_id: "RWY-27R", name: "Runway 27R", status: "Available", x1: 780, y1: 515, x2: 280, y2: 515, heading: 270 },
+    ],
+    taxiways: [
+      { id: "TAXIWAY-A", x: 500, y: 255, path: "M 250 255 L 750 255" },
+      { id: "TAXIWAY-B", x: 500, y: 385, path: "M 250 385 L 750 385" },
+      { id: "TWY-CROSS-W", x: 250, y: 320, path: "M 250 255 L 250 385" },
+      { id: "TWY-CROSS-E", x: 750, y: 320, path: "M 750 255 L 750 385" },
+      { id: "DEP-QUEUE-LANE", x: 150, y: 385, path: "M 250 385 L 55 385 L 55 265 L 175 265" },
+    ],
+    terminal: { id: "TERMINAL-A", x: 265, y: 274, width: 470, height: 24 },
+    stands: [
+      { id: "STAND-1", x: 290, y: 328 },
+      { id: "STAND-2", x: 350, y: 328 },
+      { id: "STAND-3", x: 410, y: 328 },
+      { id: "STAND-4", x: 470, y: 328 },
+      { id: "STAND-5", x: 530, y: 328 },
+      { id: "STAND-6", x: 590, y: 328 },
+      { id: "STAND-7", x: 650, y: 328 },
+      { id: "STAND-8", x: 710, y: 328 },
+    ],
+    departure_queue_slots: [
+      { id: "DEP-Q-1", x: 230, y: 385 },
+      { id: "DEP-Q-2", x: 195, y: 385 },
+      { id: "DEP-Q-3", x: 160, y: 385 },
+      { id: "DEP-Q-4", x: 125, y: 385 },
+      { id: "DEP-Q-5", x: 90, y: 385 },
+      { id: "DEP-Q-6", x: 55, y: 385 },
+      { id: "DEP-Q-7", x: 55, y: 345 },
+      { id: "DEP-Q-8", x: 55, y: 305 },
+      { id: "DEP-OVERFLOW-1", x: 55, y: 265 },
+      { id: "DEP-OVERFLOW-2", x: 95, y: 265 },
+      { id: "DEP-OVERFLOW-3", x: 135, y: 265 },
+      { id: "DEP-OVERFLOW-4", x: 175, y: 265 },
+    ],
+    waiting_positions: [
+      { id: "APPROACH-N", x: 55, y: 85 },
+      { id: "APPROACH-S", x: 945, y: 520 },
+      { id: "HOLD-NORTH", x: 135, y: 125 },
+      { id: "HOLD-SOUTH", x: 865, y: 480 },
+      { id: "HOLD-SHORT-09L", x: 210, y: 160 },
+      { id: "HOLD-SHORT-09R", x: 250, y: 225 },
+      { id: "HOLD-SHORT-27L", x: 750, y: 415 },
+      { id: "HOLD-SHORT-27R", x: 790, y: 480 },
+    ],
+  };
+
+  function el(tag, attrs = {}, textContent = null) {
+    const node = document.createElementNS(SVG_NS, tag);
+    for (const [k, v] of Object.entries(attrs)) {
+      if (v !== undefined && v !== null) {
+        node.setAttribute(k, String(v));
+      }
+    }
+    if (textContent !== null) {
+      node.textContent = textContent;
+    }
+    return node;
+  }
+
+  function computeBaseDistance(waypoints, wpIdx, segProg) {
+    if (!waypoints || waypoints.length < 2) return 0;
+    let dist = 0;
+    const clampedIdx = Math.max(0, Math.min(wpIdx || 0, waypoints.length - 2));
+    for (let i = 0; i < clampedIdx; i++) {
+      const [x1, y1] = waypoints[i];
+      const [x2, y2] = waypoints[i + 1];
+      dist += Math.hypot(x2 - x1, y2 - y1);
+    }
+    const [sx1, sy1] = waypoints[clampedIdx];
+    const [sx2, sy2] = waypoints[clampedIdx + 1];
+    const segLen = Math.hypot(sx2 - sx1, sy2 - sy1);
+    dist += segLen * Math.max(0, Math.min(1, segProg || 0));
+    return dist;
+  }
+
+  function samplePolylineAtDistance(waypoints, targetDist, fallbackHeading) {
+    if (!waypoints || waypoints.length === 0) return null;
+    if (waypoints.length === 1) {
+      return { x: waypoints[0][0], y: waypoints[0][1], heading: fallbackHeading ?? 90 };
+    }
+    let acc = 0;
+    for (let i = 0; i < waypoints.length - 1; i++) {
+      const [x1, y1] = waypoints[i];
+      const [x2, y2] = waypoints[i + 1];
+      const segLen = Math.hypot(x2 - x1, y2 - y1);
+      if (segLen < 1e-6) continue;
+      if (acc + segLen >= targetDist || i === waypoints.length - 2) {
+        const localT = Math.max(0, Math.min(1, (targetDist - acc) / segLen));
+        const x = x1 + (x2 - x1) * localT;
+        const y = y1 + (y2 - y1) * localT;
+        const heading = Math.round((Math.atan2(y2 - y1, x2 - x1) * 180) / Math.PI + 90);
+        return { x, y, heading };
+      }
+      acc += segLen;
+    }
+    const last = waypoints[waypoints.length - 1];
+    return { x: last[0], y: last[1], heading: fallbackHeading ?? 90 };
+  }
+
+  function getRunwayStyle(rwy) {
+    const st = rwy.status || "Available";
+    let strokeColor = "#10b981";
+    let fillColor = "#152236";
+    let label = st.toUpperCase();
+
+    if (st === "Temporarily Closed") {
+      strokeColor = "#ef4444";
+      fillColor = "rgba(239, 68, 68, 0.14)";
+      label = "CLOSED";
+    } else if (st === "Reserved") {
+      strokeColor = "#38bdf8";
+      fillColor = "rgba(56, 189, 248, 0.12)";
+      label = rwy.assigned_flight_id ? `RESERVED · ${rwy.assigned_flight_id}` : "RESERVED";
+    } else if (st === "Aircraft taxiing towards runway" || st === "Holding short") {
+      strokeColor = "#a855f7";
+      fillColor = "rgba(168, 85, 247, 0.12)";
+      label = rwy.assigned_flight_id ? `${st.toUpperCase()} · ${rwy.assigned_flight_id}` : st.toUpperCase();
+    } else if (st === "Clearing runway") {
+      strokeColor = "#06b6d4";
+      fillColor = "rgba(6, 182, 212, 0.14)";
+      label = rwy.assigned_flight_id ? `CLEARING · ${rwy.assigned_flight_id}` : "CLEARING";
+    } else if (st === "Lining up" || st === "Occupied" || st === "Landing roll" || st === "Takeoff roll") {
+      strokeColor = "#f59e0b";
+      fillColor = "rgba(245, 158, 11, 0.14)";
+      label = rwy.assigned_flight_id ? `${st.toUpperCase()} · ${rwy.assigned_flight_id}` : st.toUpperCase();
+    }
+    return { strokeColor, fillColor, label };
+  }
+
+  class AirportRadar {
+    constructor(svgId, onSelectFlight) {
+      this.svg = document.getElementById(svgId);
+      this.onSelectFlight = onSelectFlight;
+      this.infraLayer = document.getElementById("radar-infrastructure");
+      this.runwaysLayer = document.getElementById("radar-runways");
+      this.waypointsLayer = document.getElementById("radar-waypoints");
+      this.aircraftLayer = document.getElementById("radar-aircraft");
+      this.aircraftNodes = new Map();
+      this.flightTracks = new Map();
+      this.trailHistory = new Map();
