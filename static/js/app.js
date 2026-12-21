@@ -648,3 +648,173 @@
           .map(
             (f) => `<div class="queue-row" data-inspect-flight="${escapeHtml(f.flight_id)}">
               <div><strong class="mono text-red">${escapeHtml(f.flight_id)}</strong> · ${escapeHtml(f.fault_type || f.emergency_category || "Emergency")}</div>
+              ${statusBadge(f.status)}
+            </div>`
+          )
+          .join("")
+      : `<p class="muted-text">No active emergencies.</p>`;
+  }
+
+  function renderGraphSvg(graph, trace, stepIdx) {
+    const pos = graph.positions || {};
+    const edges = graph.edges || [];
+    const nodes = Object.keys(pos);
+    if (!nodes.length) return `<p class="muted-text">No graph node coordinates available.</p>`;
+
+    let visitedSet = new Set();
+    let pathSet = new Set();
+    let currentNode = null;
+    if (trace) {
+      if (Array.isArray(trace.steps) && trace.steps.length) {
+        const s = trace.steps[Math.min(stepIdx, trace.steps.length - 1)];
+        currentNode = s.current || null;
+        (s.visited || []).forEach((n) => visitedSet.add(n));
+      } else if (Array.isArray(trace.visited)) {
+        trace.visited.forEach((n) => visitedSet.add(n));
+      }
+      if (!trace.steps || stepIdx >= trace.steps.length - 1) {
+        (trace.path || []).forEach((n) => pathSet.add(n));
+      }
+    } else if (graph.last_route && Array.isArray(graph.last_route.path)) {
+      graph.last_route.path.forEach((n) => pathSet.add(n));
+    }
+
+    const pathPairs = new Set();
+    const activePath = trace && (!trace.steps || stepIdx >= trace.steps.length - 1) ? (trace.path || []) : (graph.last_route && graph.last_route.path) || [];
+    for (let i = 0; i < activePath.length - 1; i++) {
+      pathPairs.add(`${activePath[i]}|${activePath[i + 1]}`);
+      pathPairs.add(`${activePath[i + 1]}|${activePath[i]}`);
+    }
+
+    const edgesSvg = edges
+      .map((e) => {
+        const u = e.from || e[0];
+        const v = e.to || e[1];
+        const p1 = pos[u];
+        const p2 = pos[v];
+        if (!p1 || !p2) return "";
+        const isPath = pathPairs.has(`${u}|${v}`);
+        return `<line x1="${p1[0]}" y1="${p1[1]}" x2="${p2[0]}" y2="${p2[1]}" stroke="${isPath ? "#00e5ff" : "#264063"}" stroke-width="${isPath ? 3.2 : 1.3}" stroke-opacity="${isPath ? 0.95 : 0.7}"/>`;
+      })
+      .join("");
+
+    const nodesSvg = nodes
+      .map((n) => {
+        const [x, y] = pos[n];
+        const isCurr = n === currentNode;
+        const isPath = pathSet.has(n);
+        const isVis = visitedSet.has(n);
+        const fill = isCurr ? "#f59e0b" : isPath ? "#00e5ff" : isVis ? "#10b981" : "#1e3a5f";
+        const r = isCurr || isPath ? 6.5 : 4.5;
+        const shortLbl = n.replace("STAND-", "S").replace("DEP-Q-", "Q").replace("HOLD-SHORT-", "HS-");
+        return `<g>
+          <circle cx="${x}" cy="${y}" r="${r}" fill="${fill}" stroke="#08101d" stroke-width="1.2"/>
+          <text x="${x}" y="${y - 8}" text-anchor="middle" fill="${isPath || isCurr ? "#f8fafc" : "#94a3b8"}" font-size="8.5" font-family="JetBrains Mono, monospace">${escapeHtml(shortLbl)}</text>
+        </g>`;
+      })
+      .join("");
+
+    return `<div class="dsa-svg-box"><svg viewBox="0 0 1000 600" width="100%" height="260" style="background:#070e1b;border-radius:8px;border:1px solid #1e3252;">${edgesSvg}${nodesSvg}</svg></div>`;
+  }
+
+  function applyBstHighlight(bstTrace, stepLimit) {
+    const viz = document.getElementById("dsa-bst-viz");
+    if (!viz) return;
+    const visitedArr = (bstTrace && Array.isArray(bstTrace.visited)) ? bstTrace.visited : [];
+    const activeCount = stepLimit >= 0 ? Math.min(visitedArr.length, stepLimit + 1) : visitedArr.length;
+    const visitedMap = new Map();
+    for (let i = 0; i < activeCount; i++) {
+      const v = visitedArr[i];
+      visitedMap.set(`${v.scheduled_time}|${v.flight_id}`, i + 1);
+    }
+    const doneAnim = stepLimit < 0 || activeCount >= visitedArr.length;
+    const matchSet = new Set();
+    if (doneAnim && bstTrace) {
+      if (bstTrace.match) matchSet.add(`${bstTrace.match.scheduled_time}|${bstTrace.match.flight_id}`);
+      if (Array.isArray(bstTrace.matches)) {
+        bstTrace.matches.forEach((m) => matchSet.add(`${m.scheduled_time}|${m.flight_id}`));
+      }
+    }
+    const currentKey =
+      stepLimit >= 0 && activeCount > 0 && activeCount <= visitedArr.length
+        ? `${visitedArr[activeCount - 1].scheduled_time}|${visitedArr[activeCount - 1].flight_id}`
+        : null;
+
+    viz.querySelectorAll("[data-bst-key]").forEach((el) => {
+      const key = el.getAttribute("data-bst-key");
+      const visitOrder = visitedMap.get(key);
+      const isVisited = visitOrder != null;
+      const isMatch = matchSet.has(key);
+      const isCurrent = key === currentKey;
+      const stroke = isCurrent ? "#00e5ff" : isMatch ? "#10b981" : isVisited ? "#f59e0b" : "#38bdf8";
+      const fill = isCurrent
+        ? "rgba(0,229,255,0.24)"
+        : isMatch
+        ? "rgba(16,185,129,0.26)"
+        : isVisited
+        ? "rgba(245,158,11,0.18)"
+        : "#0f1e34";
+      if (el.tagName && el.tagName.toLowerCase() === "g") {
+        const rect = el.querySelector("rect");
+        if (rect) {
+          rect.setAttribute("stroke", stroke);
+          rect.setAttribute("fill", fill);
+          rect.setAttribute("stroke-width", isCurrent || isMatch ? "2.8" : isVisited ? "2.2" : "1.2");
+        }
+        const sub = el.querySelector(".bst-sub-lbl");
+        if (sub) {
+          const baseTime = sub.getAttribute("data-time") || "";
+          sub.textContent = `${baseTime}${isVisited ? ` #${visitOrder}` : ""}`;
+          sub.setAttribute("fill", isMatch ? "#6ee7b7" : isCurrent ? "#67e8f9" : "#94a3b8");
+        }
+      } else {
+        el.style.borderColor = isCurrent ? "#00e5ff" : isMatch ? "#10b981" : isVisited ? "#f59e0b" : "";
+        el.style.background = isCurrent
+          ? "rgba(0,229,255,0.18)"
+          : isMatch
+          ? "rgba(16,185,129,0.2)"
+          : isVisited
+          ? "rgba(245,158,11,0.16)"
+          : "";
+      }
+    });
+  }
+
+  function startBstAnimation(trace) {
+    if (state.bstAnimTimer) {
+      clearInterval(state.bstAnimTimer);
+      state.bstAnimTimer = null;
+    }
+    state.bstTrace = trace;
+    const total = (trace && Array.isArray(trace.visited)) ? trace.visited.length : 0;
+    if (!total) {
+      state.bstAnimStep = -1;
+      applyBstHighlight(trace, -1);
+      return;
+    }
+    state.bstAnimStep = 0;
+    applyBstHighlight(trace, 0);
+    state.bstAnimTimer = setInterval(() => {
+      state.bstAnimStep += 1;
+      if (state.bstAnimStep >= total) {
+        clearInterval(state.bstAnimTimer);
+        state.bstAnimTimer = null;
+        state.bstAnimStep = -1;
+        applyBstHighlight(trace, -1);
+        return;
+      }
+      applyBstHighlight(trace, state.bstAnimStep);
+    }, 200);
+  }
+
+  function renderBstTreeSvg(bst, bstTrace) {
+    const nodes = bst.nodes || [];
+    if (!nodes.length) return `<p class="muted-text">BST is empty.</p>`;
+
+    const maxDepth = Math.max(...nodes.map((n) => n.depth), 0);
+    const total = Math.max(1, (bst.inorder || []).length);
+    const width = Math.max(820, total * 74);
+    const rowH = 64;
+    const height = Math.max(220, (maxDepth + 1) * rowH + 40);
+
+    const inorderIdx = new Map();
