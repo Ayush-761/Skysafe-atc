@@ -348,3 +348,333 @@
             </div>
 
             <!-- Right Column: Emergency Alert / Auto Supervisor + Selected Flight -->
+            <div class="right-column-stack">
+              <!-- Top Card: Emergency Alert (when active) OR Auto Supervisor -->
+              <div class="panel alert-card" id="right-alert-panel">
+                <div class="panel-header">
+                  <h2 class="panel-title" id="right-alert-title">AUTO SUPERVISOR</h2>
+                  <span class="badge-green mono" id="right-alert-badge">NORMAL</span>
+                </div>
+                <div id="right-alert-body">
+                  <p class="muted-text" style="font-size:12.5px;">All routine operations run automatically when Auto Simulation is ON. Alerts appear here only when controller approval is required.</p>
+                </div>
+              </div>
+
+              <!-- Bottom Card: Selected Flight Inspector -->
+              <div class="panel inspector-panel">
+                <div class="panel-header">
+                  <h2 class="panel-title">Selected Flight</h2>
+                  <span class="mono badge-muted" id="selected-flight-badge">NO SELECTION</span>
+                </div>
+
+                <div id="inspector-empty" class="inspector-empty">
+                  <p>Click any aircraft on the radar or queue to inspect telemetry, fuel, and manual ATC clearances.</p>
+                  <div class="quick-tower-actions">
+                    <button class="btn btn-cyan btn-sm" id="btn-dash-process-landing">Process Next Landing</button>
+                    <button class="btn btn-green btn-sm" id="btn-dash-process-departure">Process Next Departure</button>
+                  </div>
+                </div>
+
+                <div id="inspector-details" class="inspector-details hidden">
+                  <div class="selected-flight-banner">
+                    <div>
+                      <strong class="mono" id="det-flight-id" style="font-size:18px;">—</strong>
+                      <span id="det-priority"></span>
+                    </div>
+                    <span class="muted-text" id="det-airline">—</span>
+                  </div>
+
+                  <div class="detail-grid">
+                    <div class="detail-item">
+                      <span class="detail-label">Type</span>
+                      <span class="detail-value mono" id="det-aircraft-type">—</span>
+                    </div>
+                    <div class="detail-item">
+                      <span class="detail-label">Direction</span>
+                      <span class="detail-value" id="det-direction">—</span>
+                    </div>
+                    <div class="detail-item">
+                      <span class="detail-label">Status</span>
+                      <span class="detail-value" id="det-status">—</span>
+                    </div>
+                    <div class="detail-item">
+                      <span class="detail-label">Movement Phase</span>
+                      <span class="detail-value mono" id="det-phase">—</span>
+                    </div>
+                    <div class="detail-item">
+                      <span class="detail-label">Fuel</span>
+                      <span class="detail-value mono" id="det-fuel">100%</span>
+                    </div>
+                    <div class="detail-item">
+                      <span class="detail-label">Position</span>
+                      <span class="detail-value mono" id="det-position">—</span>
+                    </div>
+                    <div class="detail-item">
+                      <span class="detail-label">Assigned RWY</span>
+                      <span class="detail-value mono" id="det-runway">—</span>
+                    </div>
+                  </div>
+
+                  <div class="controller-actions">
+                    <button class="btn btn-cyan btn-xs" id="btn-act-request-landing">Request Landing</button>
+                    <div class="inline-action-group">
+                      <select id="select-emergency-category" class="input-select" aria-label="Emergency Category">
+                        <option value="Medical">Medical</option>
+                        <option value="Technical">Technical</option>
+                        <option value="Low Fuel">Low Fuel</option>
+                      </select>
+                      <button class="btn btn-danger btn-xs" id="btn-act-declare-emergency">Declare Emergency</button>
+                    </div>
+                    <div class="inline-action-group">
+                      <select id="select-assign-runway" class="input-select" aria-label="Select Runway">
+                        <option value="">Auto Available</option>
+                        <option value="RWY-09R">RWY-09R</option>
+                        <option value="RWY-27L">RWY-27L</option>
+                        <option value="RWY-09L">RWY-09L</option>
+                        <option value="RWY-27R">RWY-27R</option>
+                      </select>
+                      <button class="btn btn-secondary btn-xs" id="btn-act-assign-runway">Assign RWY</button>
+                    </div>
+                    <div class="inline-action-group">
+                      <button class="btn btn-green btn-xs" id="btn-act-complete-op">Complete Op</button>
+                      <button class="btn btn-ghost btn-xs" id="btn-act-remove-flight">Remove</button>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Bottom 4-Column Row -->
+          <div class="dashboard-bottom-grid">
+            <div class="panel">
+              <div class="panel-header">
+                <h3 class="panel-title">Landing Queue (Priority)</h3>
+                <span class="badge-cyan mono" id="dash-lpq-count">0</span>
+              </div>
+              <div class="queue-list" id="dash-landing-queue"></div>
+            </div>
+
+            <div class="panel">
+              <div class="panel-header">
+                <h3 class="panel-title">Departure Queue (FIFO)</h3>
+                <span class="badge-green mono" id="dash-dfq-count">0</span>
+              </div>
+              <div class="queue-list" id="dash-departure-queue"></div>
+            </div>
+
+            <div class="panel">
+              <div class="panel-header">
+                <h3 class="panel-title">Runway Status</h3>
+                <span class="badge-muted mono">4 RWYS</span>
+              </div>
+              <div class="queue-list" id="dash-runway-status"></div>
+            </div>
+
+            <div class="panel">
+              <div class="panel-header">
+                <h3 class="panel-title">Live Event Log</h3>
+                <span class="badge-muted mono">ATC FEED</span>
+              </div>
+              <div class="event-log-list" id="dash-event-log"></div>
+            </div>
+          </div>
+        </section>
+
+        <!-- ==================== FLIGHTS VIEW ==================== -->
+        <section id="view-flights" class="view">
+          <div class="two-col-grid">
+            <div class="panel">
+              <div class="panel-header">
+                <h2 class="panel-title">Register New Flight</h2>
+                <span class="badge-cyan mono">HASHMAP INSERT</span>
+              </div>
+              <form id="form-register-flight" class="form-grid">
+                <div class="form-field">
+                  <label for="reg-flight-id">Flight ID</label>
+                  <input type="text" id="reg-flight-id" class="input-text mono" placeholder="e.g. SK901" required maxlength="10">
+                </div>
+                <div class="form-field">
+                  <label for="reg-airline">Airline</label>
+                  <input type="text" id="reg-airline" class="input-text" placeholder="e.g. SkySafe Air" required>
+                </div>
+                <div class="form-field">
+                  <label for="reg-aircraft-type">Aircraft Type</label>
+                  <input type="text" id="reg-aircraft-type" class="input-text mono" placeholder="e.g. A320neo" required>
+                </div>
+                <div class="form-field">
+                  <label for="reg-direction">Direction</label>
+                  <select id="reg-direction" class="input-select">
+                    <option value="Arrival">Arrival</option>
+                    <option value="Departure">Departure</option>
+                  </select>
+                </div>
+                <div class="form-field">
+                  <label for="reg-scheduled-time">Scheduled Time</label>
+                  <input type="text" id="reg-scheduled-time" class="input-text mono" value="14:30" required>
+                </div>
+                <div class="form-field">
+                  <label for="reg-priority">Initial Priority</label>
+                  <select id="reg-priority" class="input-select">
+                    <option value="3">3 — Normal</option>
+                    <option value="2">2 — Low Fuel</option>
+                    <option value="1">1 — Emergency</option>
+                  </select>
+                </div>
+                <div class="form-actions">
+                  <button type="submit" class="btn btn-primary">Register Flight</button>
+                </div>
+              </form>
+            </div>
+
+            <div class="panel">
+              <div class="panel-header">
+                <h2 class="panel-title">Search Flight Registry</h2>
+                <span class="badge-muted mono">O(1) HASHMAP LOOKUP</span>
+              </div>
+              <div class="search-bar-row">
+                <input type="text" id="flight-search-input" class="input-text mono" placeholder="Search Flight ID (e.g. SK104)...">
+                <button class="btn btn-cyan" id="btn-flight-search">Search</button>
+                <button class="btn btn-ghost" id="btn-flight-search-clear">Clear</button>
+              </div>
+              <div id="flight-search-results" class="search-results-box">
+                <p class="muted-text">Enter a Flight ID or prefix to query the FlightRegistry HashMap.</p>
+              </div>
+            </div>
+          </div>
+
+          <div class="panel">
+            <div class="panel-header">
+              <h2 class="panel-title">All Active Flights</h2>
+              <span class="mono badge-muted" id="flights-table-count">0 flights</span>
+            </div>
+            <div class="table-wrap">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>Flight ID</th>
+                    <th>Airline</th>
+                    <th>Type</th>
+                    <th>Direction</th>
+                    <th>Time</th>
+                    <th>Status</th>
+                    <th>Priority</th>
+                    <th>Fuel</th>
+                    <th>Position</th>
+                    <th>Actions</th>
+                  </tr>
+                </thead>
+                <tbody id="flights-table-body"></tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+
+        <!-- ==================== ARRIVALS VIEW ==================== -->
+        <section id="view-arrivals" class="view">
+          <div class="panel">
+            <div class="panel-header">
+              <div>
+                <h2 class="panel-title">Landing Priority Queue (Min-Heap)</h2>
+                <p class="panel-subtitle">P1 Emergencies &amp; P2 Low-Fuel arrivals are served ahead of P3 Normal flights.</p>
+              </div>
+              <button class="btn btn-cyan" id="btn-arrivals-process-next">Process Highest-Priority Landing</button>
+            </div>
+            <div class="table-wrap">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>Queue Rank</th>
+                    <th>Flight ID</th>
+                    <th>Airline / Type</th>
+                    <th>Priority</th>
+                    <th>Fuel</th>
+                    <th>Position</th>
+                    <th>Actions</th>
+                  </tr>
+                </thead>
+                <tbody id="arrivals-table-body"></tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+
+        <!-- ==================== DEPARTURES VIEW ==================== -->
+        <section id="view-departures" class="view">
+          <div class="panel">
+            <div class="panel-header">
+              <div>
+                <h2 class="panel-title">Departure FIFO Queue</h2>
+                <p class="panel-subtitle">Standard departures are processed in strict First-In, First-Out order.</p>
+              </div>
+              <button class="btn btn-green" id="btn-departures-process-next">Process Next FIFO Departure</button>
+            </div>
+            <div class="table-wrap">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>FIFO Order</th>
+                    <th>Flight ID</th>
+                    <th>Airline / Type</th>
+                    <th>Scheduled</th>
+                    <th>Position</th>
+                    <th>Status</th>
+                    <th>Actions</th>
+                  </tr>
+                </thead>
+                <tbody id="departures-table-body"></tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+
+        <!-- ==================== RUNWAYS VIEW ==================== -->
+        <section id="view-runways" class="view">
+          <div class="runways-grid" id="runways-cards-container"></div>
+        </section>
+
+        <!-- ==================== EMERGENCY MANAGEMENT VIEW ==================== -->
+        <section id="view-emergency" class="view">
+          <div class="two-col-grid">
+            <div class="panel">
+              <div class="panel-header">
+                <h2 class="panel-title">Declare Emergency</h2>
+                <span class="badge-danger mono">PRIORITY 1 ESCALATION</span>
+              </div>
+              <form id="form-declare-emergency" class="form-grid">
+                <div class="form-field">
+                  <label for="emg-flight-select">Select Arrival Flight</label>
+                  <select id="emg-flight-select" class="input-select"></select>
+                </div>
+                <div class="form-field">
+                  <label for="emg-category-select">Emergency Category</label>
+                  <select id="emg-category-select" class="input-select">
+                    <option value="Medical">Medical</option>
+                    <option value="Technical">Technical</option>
+                    <option value="Low Fuel">Low Fuel</option>
+                  </select>
+                </div>
+                <div class="form-actions">
+                  <button type="submit" class="btn btn-danger">Declare Emergency (Priority 1)</button>
+                </div>
+              </form>
+            </div>
+
+            <div class="panel">
+              <div class="panel-header">
+                <h2 class="panel-title">Active Emergencies &amp; Faults</h2>
+                <span class="badge-danger mono" id="emg-view-count">0 active</span>
+              </div>
+              <div id="emg-active-list" class="emergency-cards-list"></div>
+            </div>
+          </div>
+        </section>
+
+        <!-- ==================== DSA VISUALIZATION LAB VIEW ==================== -->
+        <section id="view-dsa" class="view">
+          <div class="panel" style="margin-bottom:12px;">
+            <div class="panel-header" style="margin-bottom:0;">
+              <div>
+                <h2 class="panel-title">Interactive DSA Visualization Lab (Live State + Isolated Sandbox Demos)</h2>
+                <p class="panel-subtitle">Switch between <strong>Live Sync</strong> (real-time airport structures) and <strong>Interactive Demo</strong> (step-by-step operations with Before/After states without mutating the running simulation).</p>
+              </div>
