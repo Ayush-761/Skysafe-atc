@@ -608,3 +608,173 @@ body {
   border-bottom: 1px solid var(--border-subtle);
 }
 
+.detail-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.detail-label { display: block; font-size: 10.5px; color: var(--text-muted); }
+.detail-value { font-size: 12.5px; font-weight: 600; color: #fff; }
+
+.controller-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding-top: 8px;
+  border-top: 1px solid var(--border-subtle);
+}
+
+.inline-action-group {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 6px;
+}
+
+/* ==================== BUTTONS, INPUTS, BADGES ==================== */
+.btn {
+  border: 1px solid transparent;
+  border-radius: 7px;
+  padding: 7px 12px;
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.btn:disabled { opacity: 0.45; cursor: not-allowed; }
+.btn-sm { padding: 5px 10px; font-size: 12px; }
+.btn-xs { padding: 4px 8px; font-size: 11px; }
+.btn-block { width: 100%; }
+
+.btn-primary { background: var(--blue); color: #fff; }
+.btn-cyan { background: rgba(0, 229, 255, 0.16); border-color: rgba(0, 229, 255, 0.45); color: var(--cyan); }
+.btn-green { background: rgba(16, 185, 129, 0.18); border-color: rgba(16, 185, 129, 0.45); color: #6ee7b7; }
+.btn-danger { background: rgba(239, 68, 68, 0.22); border-color: rgba(239, 68, 68, 0.55); color: #fca5a5; }
+.btn-secondary { background: var(--bg-card); border-color: var(--border-subtle); color: var(--text-primary); }
+.btn-ghost { background: transparent; border-color: var(--border-subtle); color: var(--text-muted); }
+
+.input-text, .input-select {
+  width: 100%;
+  padding: 6px 9px;
+  border-radius: 7px;
+  background: var(--bg-card);
+  border: 1px solid var(--border-subtle);
+  color: #fff;
+  font-size: 12.5px;
+}
+
+.badge-cyan, .badge-green, .badge-amber, .badge-danger, .badge-muted {
+  display: inline-block;
+  padding: 2px 7px;
+  border-radius: 6px;
+  font-size: 10.5px;
+  font-weight: 600;
+}
+
+.badge-cyan { background: rgba(0, 229, 255, 0.15); color: var(--cyan); }
+.badge-green { background: rgba(16, 185, 129, 0.16); color: #6ee7b7; }
+.badge-amber { background: rgba(245, 158, 11, 0.18); color: #fcd34d; }
+.badge-danger { background: rgba(239, 68, 68, 0.22); color: #fca5a5; }
+.badge-muted { background: rgba(148, 163, 184, 0.14); color: var(--text-muted); }
+
+/* ==================== QUEUES, TABLES, LOGS ==================== */
+.queue-list, .event-log-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 175px;
+  overflow-y: auto;
+}
+
+.queue-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 7px 10px;
+  border-radius: 8px;
+  background: var(--bg-card);
+  border: 1px solid var(--border-subtle);
+  cursor: pointer;
+}
+
+.log-entry {
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 11px;
+  padding: 5px 8px;
+  border-radius: 6px;
+  background: rgba(15, 23, 42, 0.7);
+  border-left: 3px solid var(--cyan);
+}
+.log-danger { border-left-color: var(--red); color: #fca5a5; }
+.log-warning { border-left-color: var(--amber); color: #fcd34d; }
+.log-success { border-left-color: var(--green); color: #6ee7b7; }
+
+.table-wrap { overflow-x: auto; }
+.data-table { width: 100%; border-collapse: collapse; font-size: 12px; }
+.data-table th, .data-table td {
+  padding: 8px 10px;
+  text-align: left;
+  border-bottom: 1px solid var(--border-subtle);
+}
+.data-table th { color: var(--text-muted); font-weight: 600; font-size: 11px; text-transform: uppercase; }
+
+.two-col-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.form-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.form-field label { display: block; font-size: 11px; color: var(--text-muted); margin-bottom: 4px; }
+.form-actions { grid-column: 1 / -1; }
+.search-bar-row { display: flex; gap: 8px; }
+.runways-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.runway-card { background: var(--bg-panel); border: 1px solid var(--border-subtle); border-radius: 12px; padding: 14px; display: flex; flex-direction: column; gap: 10px; }
+
+/* ==================== DSA LAB ==================== */
+.dsa-grid { display: flex; flex-direction: column; gap: 12px; }
+.fifo-visualizer { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 10px; background: var(--bg-card); border-radius: 8px; }
+.fifo-block { padding: 6px 10px; border-radius: 6px; background: rgba(0, 229, 255, 0.1); border: 1px solid rgba(0, 229, 255, 0.3); display: flex; flex-direction: column; align-items: center; }
+.fifo-marker { font-size: 10px; font-weight: 700; color: var(--text-muted); }
+.fifo-arrow { color: var(--cyan); font-weight: 700; }
+.pq-split { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.heap-array-viz, .sorted-pq-viz { display: flex; flex-wrap: wrap; gap: 8px; }
+.heap-node { padding: 8px 10px; border-radius: 8px; background: var(--bg-card); border: 1px solid var(--border-subtle); display: flex; flex-direction: column; gap: 2px; }
+.heap-node.p1 { border-color: var(--red); }
+.heap-node.p2 { border-color: var(--amber); }
+.hashmap-viz { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 8px; }
+.hash-bucket { padding: 8px; border-radius: 8px; background: var(--bg-card); border: 1px solid var(--border-subtle); }
+.hash-bucket.highlighted { border-color: var(--cyan); }
+.bucket-header { display: flex; justify-content: space-between; font-size: 11px; color: var(--text-muted); margin-bottom: 4px; }
+.bucket-entry { display: flex; justify-content: space-between; font-size: 11.5px; }
+.dsa-ops-log { display: flex; flex-wrap: wrap; gap: 6px; font-size: 11px; }
+.complexity-note { padding: 10px; border-radius: 8px; background: rgba(0, 229, 255, 0.08); border: 1px solid var(--border-subtle); font-size: 12px; }
+
+.emergency-banner {
+  margin: 10px 16px 0;
+  padding: 10px 14px;
+  border-radius: 10px;
+  background: rgba(239, 68, 68, 0.22);
+  border: 1.5px solid var(--red);
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+.emergency-tag { font-weight: 700; color: #fca5a5; margin-right: 10px; }
+
+.toast-container { position: fixed; top: 14px; right: 14px; z-index: 999; display: flex; flex-direction: column; gap: 6px; }
+.toast { padding: 8px 14px; border-radius: 8px; font-size: 12.5px; font-weight: 600; background: var(--bg-card); border: 1px solid var(--cyan); color: #fff; }
+.toast-error { border-color: var(--red); color: #fca5a5; }
+.toast-success { border-color: var(--green); color: #6ee7b7; }
+
+@media (max-width: 1200px) {
+  .stats-strip { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .dashboard-main-grid { grid-template-columns: 1fr; }
+  .dashboard-bottom-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 820px) {
+  .app-shell { grid-template-columns: 1fr; }
+  .sidebar { display: none; }
+  .stats-strip, .dashboard-bottom-grid, .two-col-grid, .runways-grid, .pq-split { grid-template-columns: 1fr; }
+}
+
+
+/* ==================== PHASE 7: RADAR CONTROLS & DSA LAB ==================== */
+.radar-panel .panel-header {
+  flex-wrap: nowrap;
