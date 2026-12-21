@@ -498,3 +498,153 @@
               <span class="badge-green mono">[${i + 1}]</span>
             </div>`;
           })
+          .join("")
+      : `<p class="muted-text">No aircraft waiting for departure.</p>`;
+
+    // 3. Runway Status
+    const runways = d.runways || [];
+    document.getElementById("dash-runway-status").innerHTML = runways
+      .map((r) => {
+        const cls = runwayBadgeClass(r.status);
+        const lbl = r.assigned_flight_id ? `${r.status} (${r.assigned_flight_id})` : r.status;
+        return `<div class="queue-row">
+          <strong class="mono">${escapeHtml(r.runway_id)}</strong>
+          <span class="${cls}">${escapeHtml(lbl)}</span>
+        </div>`;
+      })
+      .join("");
+
+    // 4. Live Event Log
+    const logs = d.event_log || [];
+    document.getElementById("dash-event-log").innerHTML = logs.length
+      ? [...logs]
+          .reverse()
+          .slice(0, 25)
+          .map((entry) => {
+            const etype = (entry.type || "INFO").toUpperCase();
+            let lvl = "info";
+            if (etype === "EMERGENCY") lvl = "danger";
+            else if (etype === "RUNWAY") lvl = "warning";
+            else if (etype === "LANDING" || etype === "DEPARTURE") lvl = "success";
+            const ts = entry.timestamp || entry.time || "";
+            const msg = entry.message || entry;
+            return `<div class="log-entry log-${lvl}">${ts ? `[${escapeHtml(ts)}] ` : ""}${escapeHtml(msg)}</div>`;
+          })
+          .join("")
+      : `<p class="muted-text">No events logged yet.</p>`;
+  }
+
+  function renderFlightsView(d) {
+    const flights = d.flights || [];
+    document.getElementById("flights-table-count").textContent = `${flights.length} flights`;
+    document.getElementById("flights-table-body").innerHTML = flights.length
+      ? flights
+          .map(
+            (f) => `<tr>
+              <td class="mono"><strong>${escapeHtml(f.flight_id)}</strong></td>
+              <td>${escapeHtml(f.airline)}</td>
+              <td class="mono">${escapeHtml(f.aircraft_type)}</td>
+              <td>${escapeHtml(f.direction)}</td>
+              <td class="mono">${escapeHtml(f.scheduled_time)}</td>
+              <td>${statusBadge(f.status)}</td>
+              <td>${priorityBadge(f.priority)}</td>
+              <td class="mono">${escapeHtml(f.fuel_pct ?? 100)}%</td>
+              <td class="mono">${escapeHtml(f.position)}</td>
+              <td>
+                <button class="btn btn-secondary btn-xs" data-inspect-flight="${escapeHtml(f.flight_id)}">Inspect</button>
+                <button class="btn btn-ghost btn-xs" data-remove-flight="${escapeHtml(f.flight_id)}">Remove</button>
+              </td>
+            </tr>`
+          )
+          .join("")
+      : `<tr><td colspan="10" class="muted-text">No flights registered.</td></tr>`;
+  }
+
+  function renderArrivalsView(d) {
+    const flightMap = new Map((d.flights || []).map((f) => [f.flight_id, f]));
+    const lq = d.landing_queue || [];
+    document.getElementById("arrivals-table-body").innerHTML = lq.length
+      ? lq
+          .map((item, idx) => {
+            const fid = typeof item === "string" ? item : item.flight_id;
+            const f = flightMap.get(fid) || {};
+            const p = item.priority ?? f.priority ?? 3;
+            return `<tr>
+              <td class="mono">#${idx + 1}</td>
+              <td class="mono"><strong>${escapeHtml(fid)}</strong></td>
+              <td>${escapeHtml(f.airline || "—")} · <span class="mono">${escapeHtml(f.aircraft_type || "")}</span></td>
+              <td>${priorityBadge(p)}</td>
+              <td class="mono">${escapeHtml(f.fuel_pct ?? 100)}%</td>
+              <td class="mono">${escapeHtml(f.position || "—")}</td>
+              <td><button class="btn btn-secondary btn-xs" data-inspect-flight="${escapeHtml(fid)}">Inspect</button></td>
+            </tr>`;
+          })
+          .join("")
+      : `<tr><td colspan="7" class="muted-text">Landing Priority Queue is empty.</td></tr>`;
+  }
+
+  function renderDeparturesView(d) {
+    const flightMap = new Map((d.flights || []).map((f) => [f.flight_id, f]));
+    const dq = d.departure_queue || [];
+    document.getElementById("departures-table-body").innerHTML = dq.length
+      ? dq
+          .map((item, idx) => {
+            const fid = typeof item === "string" ? item : item.flight_id;
+            const f = flightMap.get(fid) || (typeof item === "object" && item ? item : {});
+            return `<tr>
+              <td class="mono">#${idx + 1}</td>
+              <td class="mono"><strong>${escapeHtml(fid)}</strong></td>
+              <td>${escapeHtml(f.airline || "—")} · <span class="mono">${escapeHtml(f.aircraft_type || "")}</span></td>
+              <td class="mono">${escapeHtml(f.scheduled_time || "—")}</td>
+              <td class="mono">${escapeHtml(f.position || "—")}</td>
+              <td>${statusBadge(f.status)}</td>
+              <td><button class="btn btn-secondary btn-xs" data-inspect-flight="${escapeHtml(fid)}">Inspect</button></td>
+            </tr>`;
+          })
+          .join("")
+      : `<tr><td colspan="7" class="muted-text">Departure FIFO Queue is empty.</td></tr>`;
+  }
+
+  function renderRunwaysView(d) {
+    const runways = d.runways || [];
+    document.getElementById("runways-cards-container").innerHTML = runways
+      .map((r) => {
+        const isClosed = r.status === "Temporarily Closed";
+        const isBusy = r.status !== "Available" && !isClosed;
+        const badgeClass = runwayBadgeClass(r.status);
+        return `<div class="runway-card">
+          <div class="panel-header">
+            <h3 class="panel-title mono">${escapeHtml(r.runway_id)}</h3>
+            <span class="${badgeClass}">${escapeHtml(r.status)}</span>
+          </div>
+          <div class="detail-grid">
+            <div><span class="detail-label">Assigned Aircraft</span><span class="detail-value mono">${escapeHtml(r.assigned_flight_id || "None")}</span></div>
+            <div><span class="detail-label">Operation</span><span class="detail-value">${escapeHtml(r.operation || "Idle")}</span></div>
+          </div>
+          <div class="inline-action-group">
+            <button class="btn btn-cyan btn-sm" data-release-runway="${escapeHtml(r.runway_id)}" ${!isBusy ? "disabled" : ""}>Release Runway</button>
+            <button class="btn btn-secondary btn-sm" data-toggle-runway="${escapeHtml(r.runway_id)}" ${isBusy ? "disabled" : ""}>${isClosed ? "Reopen Runway" : "Close Temporarily"}</button>
+          </div>
+        </div>`;
+      })
+      .join("");
+  }
+
+  function renderEmergencyView(d) {
+    const select = document.getElementById("emg-flight-select");
+    const eligible = (d.flights || []).filter(
+      (f) => f.direction === "Arrival" && !["Landed/At Stand", "Departed", "Crashed", "Diverted"].includes(f.status)
+    );
+    const prev = select.value;
+    select.innerHTML = eligible.length
+      ? eligible.map((f) => `<option value="${escapeHtml(f.flight_id)}">${escapeHtml(f.flight_id)} (${escapeHtml(f.status)})</option>`).join("")
+      : `<option value="">No eligible arrival flights</option>`;
+    if (prev && eligible.some((f) => f.flight_id === prev)) select.value = prev;
+
+    const emergencies = d.emergencies || [];
+    document.getElementById("emg-view-count").textContent = `${emergencies.length} active`;
+    document.getElementById("emg-active-list").innerHTML = emergencies.length
+      ? emergencies
+          .map(
+            (f) => `<div class="queue-row" data-inspect-flight="${escapeHtml(f.flight_id)}">
+              <div><strong class="mono text-red">${escapeHtml(f.flight_id)}</strong> · ${escapeHtml(f.fault_type || f.emergency_category || "Emergency")}</div>
