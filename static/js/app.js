@@ -173,3 +173,143 @@
     } else if (state.activeView === "dsa") {
       renderDsaLab(d);
     } else if (state.activeView === "reports") {
+      renderReportsView(d);
+    } else if (state.activeView === "settings") {
+      renderSettingsView(d);
+    }
+  }
+
+  function renderTopBar(d) {
+    const sim = d.simulation || {};
+    const airport = d.airport || {};
+    const wx = airport.weather || {};
+
+    if (airport.name) document.getElementById("airport-name").textContent = airport.name;
+    if (wx.temp) document.getElementById("wx-temp").textContent = wx.temp;
+    if (wx.condition) document.getElementById("wx-cond").textContent = wx.condition;
+    if (wx.wind) document.getElementById("wx-wind").textContent = wx.wind;
+
+    document.getElementById("sim-clock").textContent = sim.time_str || "14:00:00";
+    document.getElementById("sim-tick").textContent = `T+${sim.tick ?? 0}`;
+
+    const badge = document.getElementById("airport-status-badge");
+    const badgeText = document.getElementById("airport-status-text");
+    const op = airport.operational_status || "OPERATIONAL";
+    badge.className = "status-pill";
+    if (op.includes("EMERGENCY") || op.includes("CRASH")) badge.classList.add("status-alert");
+    else if (op.includes("RESTRICTED")) badge.classList.add("status-caution");
+    else badge.classList.add("status-operational");
+    badgeText.textContent = op;
+
+    const btnUndo = document.getElementById("btn-sim-undo");
+    const undoStack = d.dsa_viz && d.dsa_viz.undo_stack;
+    if (btnUndo && undoStack) btnUndo.disabled = Boolean(undoStack.is_empty);
+
+    const gameOverBanner = document.getElementById("game-over-banner");
+    const gameOverText = document.getElementById("game-over-text");
+    if (sim.game_over) {
+      gameOverBanner.classList.remove("hidden");
+      const crashed = (d.flights || []).filter((f) => f.status === "Crashed").map((f) => f.flight_id);
+      gameOverText.textContent = `CRASH: ${crashed.join(", ") || "Emergency aircraft"} ran out of time! Safety Score: ${sim.safety_score ?? 0}%`;
+    } else {
+      gameOverBanner.classList.add("hidden");
+    }
+
+    document.getElementById("nav-badge-arrivals").textContent = (d.landing_queue || []).length;
+    document.getElementById("nav-badge-departures").textContent = (d.departure_queue || []).length;
+    document.getElementById("nav-badge-emergency").textContent = (d.emergencies || []).length;
+  }
+
+  function renderStats(d) {
+    const s = d.stats || {};
+    document.getElementById("stat-total-active").textContent = s.total_active ?? 0;
+    document.getElementById("stat-incoming").textContent = s.incoming ?? 0;
+    document.getElementById("stat-outgoing").textContent = s.outgoing ?? 0;
+    document.getElementById("stat-waiting-landing").textContent = s.waiting_landing ?? 0;
+    document.getElementById("stat-waiting-departure").textContent = s.waiting_departure ?? 0;
+    document.getElementById("stat-runways").textContent = `${s.available_runways ?? 0} / ${s.occupied_runways ?? 0} / ${s.reserved_runways ?? 0}`;
+    document.getElementById("stat-emergencies").textContent = s.emergency_count ?? 0;
+    document.getElementById("stat-terminal").textContent = `${s.terminal_count ?? 0}/${s.terminal_capacity ?? 8}`;
+    document.getElementById("stat-safety-score").textContent = `${s.safety_score ?? 100}%`;
+  }
+
+  function renderSimControls(d) {
+    const sim = d.simulation || {};
+    const startBtn = document.getElementById("btn-sim-start");
+    const autoBtn = document.getElementById("btn-auto-sim");
+    const autoLabel = document.getElementById("btn-auto-sim-label");
+    const btnPause = document.getElementById("btn-sim-pause");
+    const btnResume = document.getElementById("btn-sim-resume");
+
+    const isAutoOn = Boolean(sim.auto_mode && sim.running);
+    const isManualRunning = Boolean(sim.running && !sim.auto_mode);
+    if (startBtn) {
+      startBtn.disabled = isManualRunning || Boolean(sim.game_over);
+      startBtn.textContent = isManualRunning ? "▶ Running" : "▶ Start";
+    }
+    autoBtn.classList.toggle("active", isAutoOn);
+    autoLabel.textContent = isAutoOn ? "Auto Simulation (ON)" : "Auto Simulation (OFF)";
+
+    if (sim.running) {
+      btnPause.classList.remove("hidden");
+      btnResume.classList.add("hidden");
+    } else {
+      btnPause.classList.add("hidden");
+      btnResume.classList.remove("hidden");
+      btnResume.disabled = Boolean(sim.game_over);
+    }
+
+    const mult = sim.speed_multiplier || 1;
+    document.querySelectorAll(".speed-btn").forEach((b) => {
+      b.classList.toggle("active", Number(b.dataset.speed) === mult);
+    });
+
+    const ovBadge = document.getElementById("emergency-speed-badge");
+    if (ovBadge) {
+      if (sim.emergency_speed_override) {
+        ovBadge.textContent = `EMERGENCY SPEED OVERRIDE - 1x${sim.saved_speed_multiplier ? ` (Saved ${sim.saved_speed_multiplier}x)` : ""}`;
+        ovBadge.classList.remove("hidden");
+      } else {
+        ovBadge.classList.add("hidden");
+      }
+    }
+
+    document.getElementById("sim-next-event").textContent = sim.next_event || "Idle";
+  }
+
+  function runwayBadgeClass(status) {
+    if (status === "Temporarily Closed") return "badge-danger";
+    if (status === "Available") return "badge-green";
+    if (status === "Reserved" || status === "Clearing runway") return "badge-cyan";
+    return "badge-amber";
+  }
+
+  function renderRadarListView(d) {
+    const wrap = document.getElementById("radar-list-view");
+    if (wrap && wrap.classList.contains("hidden")) return;
+    const tbody = document.getElementById("radar-list-tbody");
+    if (!tbody) return;
+    const flights = (d.flights || []).filter((f) => f.status !== "Departed" && f.status !== "Diverted");
+    const html = flights.length
+      ? flights
+          .map(
+            (f) => `<tr>
+              <td class="mono"><strong>${escapeHtml(f.flight_id)}</strong></td>
+              <td>${escapeHtml(f.direction)}</td>
+              <td>${statusBadge(f.status)}</td>
+              <td class="mono" style="font-size:11px;">${escapeHtml(f.movement_phase || "—")}</td>
+              <td>${priorityBadge(f.priority)}</td>
+              <td class="mono">${escapeHtml(f.fuel_pct ?? 100)}%</td>
+              <td class="mono">${escapeHtml(f.assigned_runway || f.position || "—")}</td>
+              <td><button class="btn btn-secondary btn-xs" data-select-flight="${escapeHtml(f.flight_id)}">Inspect</button></td>
+            </tr>`
+          )
+          .join("")
+      : `<tr><td colspan="8" class="muted-text">No active flights.</td></tr>`;
+    setHtmlIfChanged(tbody, html);
+  }
+
+  function renderRightAlertCard(d) {
+    const panel = document.getElementById("right-alert-panel");
+    const titleEl = document.getElementById("right-alert-title");
+    const badgeEl = document.getElementById("right-alert-badge");
