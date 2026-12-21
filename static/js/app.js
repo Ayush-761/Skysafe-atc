@@ -313,3 +313,188 @@
     const panel = document.getElementById("right-alert-panel");
     const titleEl = document.getElementById("right-alert-title");
     const badgeEl = document.getElementById("right-alert-badge");
+    const bodyEl = document.getElementById("right-alert-body");
+    const sim = d.simulation || {};
+    const currentTick = sim.tick ?? 0;
+
+    const alerts = d.alerts && d.alerts.length ? d.alerts : d.emergencies || [];
+    panel.classList.remove("is-emergency", "is-warning");
+
+    if (alerts.length === 0) {
+      titleEl.textContent = "AUTO SUPERVISOR";
+      badgeEl.className = sim.auto_mode && sim.running ? "badge-green mono" : "badge-muted mono";
+      badgeEl.textContent = sim.auto_mode && sim.running ? "AUTO ACTIVE" : "MANUAL";
+      const activities = (d.supervisor_activities || []).slice(-6).reverse();
+      const tasks = (d.supervisor_tasks || []).filter((t) => t.status === "ACTIVE" || t.status === "PENDING").slice(-4).reverse();
+
+      const tasksHtml = tasks.length
+        ? `<div class="sup-section-label">Active Tasks</div>${tasks
+            .map(
+              (t) => `<div class="sup-task-row">
+                <div class="mono" style="font-size:11px;"><strong>${escapeHtml(t.flight_id)}</strong> · ${escapeHtml(t.task_type)}${t.target ? ` → ${escapeHtml(t.target)}` : ""}</div>
+                <button class="btn btn-ghost btn-xs" data-cancel-task="${escapeHtml(t.task_id)}">Cancel</button>
+              </div>`
+            )
+            .join("")}`
+        : "";
+
+      const feedHtml = activities.length
+        ? `<div class="sup-section-label">Decision Feed (AUTO &amp; MANUAL)</div>${activities
+            .map(
+              (a) => `<div class="sup-feed-item">
+                <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;">
+                  <span class="${a.source === "AUTO" ? "badge-cyan" : "badge-amber"} mono" style="font-size:9.5px;padding:1px 5px;">${escapeHtml(a.source)}</span>
+                  <strong class="mono" style="font-size:11px;">${escapeHtml(a.flight_id || "SYS")} · ${escapeHtml(a.action)}</strong>
+                  <span class="muted-text mono" style="font-size:10px;margin-left:auto;">${escapeHtml(a.timestamp)}</span>
+                </div>
+                <div class="muted-text" style="font-size:10.5px;margin-top:2px;">${escapeHtml(a.reason)} → <span class="text-cyan">${escapeHtml(a.outcome)}</span></div>
+              </div>`
+            )
+            .join("")}`
+        : `<p class="muted-text" style="font-size:11.5px;margin-top:6px;">No supervisor decisions logged yet. Start Auto Simulation or issue a manual clearance.</p>`;
+
+      setHtmlIfChanged(
+        bodyEl,
+        `<p class="muted-text" style="font-size:11.5px;margin-bottom:6px;">
+          ${sim.auto_mode
+            ? "Supervisor is managing routine landings, FIFO departures, and emergency overrides."
+            : "Click <strong>Auto Simulation</strong> to enable autonomous tower decisions."}
+        </p>${tasksHtml}${feedHtml}`
+      );
+      return;
+    }
+
+    const topAlert = alerts[0];
+    const isCritical = topAlert.priority === 1 || topAlert.fault_severity === "CRITICAL";
+    panel.classList.add(isCritical ? "is-emergency" : "is-warning");
+    titleEl.textContent = isCritical ? "⚠ EMERGENCY ALERT" : "⚠ FUEL / FAULT WARNING";
+    badgeEl.className = isCritical ? "badge-danger mono" : "badge-amber mono";
+    badgeEl.textContent = "LIVE";
+
+    const left =
+      topAlert.emergency_deadline_tick != null
+        ? Math.max(0, topAlert.emergency_deadline_tick - currentTick)
+        : null;
+    const reason =
+      topAlert.fault_type ||
+      topAlert.emergency_category ||
+      (topAlert.fuel_pct <= 25 ? `Low Fuel (${topAlert.fuel_pct}%)` : "Emergency");
+
+    const showResolveFault = Boolean(topAlert.fault_type && !topAlert.fault_type.includes("Medical"));
+    const showPriorityLand = topAlert.direction === "Arrival";
+
+    bodyEl.innerHTML = alerts
+      .slice(0, 2)
+      .map((a) => {
+        const aLeft =
+          a.emergency_deadline_tick != null
+            ? Math.max(0, a.emergency_deadline_tick - currentTick)
+            : null;
+        const aReason = a.fault_type || a.emergency_category || "Emergency";
+        return `<div class="alert-item-box" data-select-flight="${escapeHtml(a.flight_id)}">
+          <div style="display:flex; justify-content:space-between; align-items:center;">
+            <strong class="mono text-red" style="font-size:14px;">${escapeHtml(a.flight_id)} — ${escapeHtml(aReason)}</strong>
+            <span class="badge-danger mono">${aLeft != null ? `⏱ ${aLeft}t` : escapeHtml(a.fault_severity || "HIGH")}</span>
+          </div>
+          <div class="muted-text" style="font-size:11.5px;">
+            Status: <strong>${escapeHtml(a.status)}</strong> · Fuel: <strong class="mono">${escapeHtml(a.fuel_pct ?? 100)}%</strong>
+            ${a.held_by_controller ? "· <span class='text-amber'>HELD FOR DECISION</span>" : ""}
+          </div>
+          <div class="alert-actions-row">
+            ${a.direction === "Arrival"
+              ? `<button class="btn btn-green btn-xs" data-decide-flight="${escapeHtml(a.flight_id)}" data-decision="approve_priority_landing">✓ Priority Land</button>`
+              : `<button class="btn btn-cyan btn-xs" data-decide-flight="${escapeHtml(a.flight_id)}" data-decision="resolve_fault">✓ Resolve &amp; Resume</button>`}
+            <button class="btn btn-danger btn-xs" data-decide-flight="${escapeHtml(a.flight_id)}" data-decision="divert">✕ Divert</button>
+            <button class="btn btn-secondary btn-xs" data-decide-flight="${escapeHtml(a.flight_id)}" data-decision="hold">⏸ Hold</button>
+            ${a.fault_type && a.direction === "Arrival"
+              ? `<button class="btn btn-cyan btn-xs" data-decide-flight="${escapeHtml(a.flight_id)}" data-decision="resolve_fault">🔧 Clear Fault</button>`
+              : ""}
+          </div>
+        </div>`;
+      })
+      .join("");
+  }
+
+  function renderInspector(d) {
+    const emptyEl = document.getElementById("inspector-empty");
+    const detailsEl = document.getElementById("inspector-details");
+    const badgeEl = document.getElementById("selected-flight-badge");
+    const panelEl = document.querySelector(".inspector-panel");
+
+    const flight = (d.flights || []).find((f) => f.flight_id === state.selectedFlightId);
+    if (!flight) {
+      state.selectedFlightId = null;
+      emptyEl.classList.remove("hidden");
+      detailsEl.classList.add("hidden");
+      badgeEl.textContent = "NO SELECTION";
+      if (panelEl) panelEl.style.borderColor = "";
+      return;
+    }
+
+    if (panelEl) {
+      panelEl.style.borderColor =
+        flight.priority === 1 || flight.alert_pending
+          ? "#ef4444"
+          : flight.priority === 2
+          ? "#f59e0b"
+          : "";
+    }
+
+    emptyEl.classList.add("hidden");
+    detailsEl.classList.remove("hidden");
+    badgeEl.textContent = flight.flight_id;
+
+    document.getElementById("det-flight-id").textContent = flight.flight_id;
+    document.getElementById("det-airline").textContent = flight.airline;
+    document.getElementById("det-aircraft-type").textContent = flight.aircraft_type;
+    document.getElementById("det-direction").textContent = flight.direction;
+    document.getElementById("det-status").innerHTML = statusBadge(flight.status);
+    const detPhase = document.getElementById("det-phase");
+    if (detPhase) detPhase.textContent = flight.movement_phase || "—";
+    document.getElementById("det-priority").innerHTML = priorityBadge(flight.priority);
+    document.getElementById("det-fuel").textContent = `${flight.fuel_pct ?? 100}%`;
+    document.getElementById("det-position").textContent = flight.position || "—";
+    document.getElementById("det-runway").textContent = flight.assigned_runway || "None";
+
+    document.getElementById("btn-act-request-landing").disabled = !(flight.direction === "Arrival" && flight.status === "Scheduled");
+    document.getElementById("btn-act-declare-emergency").disabled =
+      flight.direction !== "Arrival" ||
+      ["Taking Off", "Landed/At Stand", "Departed", "Crashed", "Diverted"].includes(flight.status);
+    document.getElementById("btn-act-assign-runway").disabled = !(flight.status === "Waiting Landing" || flight.status === "Waiting Departure");
+    document.getElementById("btn-act-complete-op").disabled = !(flight.status === "Landing" || flight.status === "Taking Off");
+    document.getElementById("btn-act-remove-flight").disabled = !["Landed/At Stand", "Departed", "Crashed", "Diverted"].includes(flight.status);
+  }
+
+  function renderDashboardBottom(d) {
+    const flightMap = new Map((d.flights || []).map((f) => [f.flight_id, f]));
+
+    // 1. Landing Priority Queue
+    const lq = d.landing_queue || [];
+    document.getElementById("dash-lpq-count").textContent = `${lq.length}`;
+    document.getElementById("dash-landing-queue").innerHTML = lq.length
+      ? lq
+          .map((item, i) => {
+            const fid = typeof item === "string" ? item : item.flight_id;
+            const f = flightMap.get(fid) || {};
+            const p = item.priority ?? f.priority ?? 3;
+            return `<div class="queue-row" data-select-flight="${escapeHtml(fid)}">
+              <div><strong class="mono">#${i + 1} ${escapeHtml(fid)}</strong> <span class="muted-text">${escapeHtml(f.aircraft_type || "")}</span></div>
+              ${priorityBadge(p)}
+            </div>`;
+          })
+          .join("")
+      : `<p class="muted-text">No aircraft waiting for landing.</p>`;
+
+    // 2. Departure FIFO Queue
+    const dq = d.departure_queue || [];
+    document.getElementById("dash-dfq-count").textContent = `${dq.length}`;
+    document.getElementById("dash-departure-queue").innerHTML = dq.length
+      ? dq
+          .map((item, i) => {
+            const fid = typeof item === "string" ? item : item.flight_id;
+            const f = flightMap.get(fid) || (typeof item === "object" && item ? item : {});
+            return `<div class="queue-row" data-select-flight="${escapeHtml(fid)}">
+              <div><strong class="mono">#${i + 1} ${escapeHtml(fid)}</strong> <span class="muted-text">${escapeHtml(f.airline || "")}</span></div>
+              <span class="badge-green mono">[${i + 1}]</span>
+            </div>`;
+          })
