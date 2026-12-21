@@ -718,3 +718,133 @@
       if (flight.priority === 1) return { color: "#ef4444", emergency: true };
       if (flight.priority === 2) return { color: "#f59e0b", emergency: false };
       if (flight.direction === "Departure") return { color: "#10b981", emergency: false };
+      return { color: "#00e5ff", emergency: false };
+    }
+
+    _fadeOutTrail(fid) {
+      const hist = this.trailHistory.get(fid);
+      if (hist && hist.length >= 2) {
+        this.fadingTrails.set(fid, {
+          points: hist.slice(),
+          opacity: 0.35,
+          startedAt: performance.now(),
+        });
+      }
+      this.trailHistory.delete(fid);
+    }
+
+    renderActiveRoutesAndTrails(flights, selectedFlightId, lastTaxiRoute) {
+      if (!this.trailLayer) {
+        this.trailLayer = el("g", { id: "radar-trails" });
+        this.svg.insertBefore(this.trailLayer, this.aircraftLayer);
+      }
+      if (!this.routeLayer) {
+        this.routeLayer = el("g", { id: "radar-active-routes" });
+        this.svg.insertBefore(this.routeLayer, this.aircraftLayer);
+      }
+
+      this.trailLayer.style.display = this.visibility.trails ? "" : "none";
+      this.routeLayer.style.display = this.visibility.routes ? "" : "none";
+
+      const now = performance.now();
+      const activeTrailIds = new Set();
+      (flights || []).forEach((f) => {
+        if (
+          f.movement_phase === "OUTSIDE_RADAR" ||
+          f.movement_phase === "QUEUED_FOR_DEPARTURE" ||
+          f.movement_phase === "AT_STAND" ||
+          f.movement_phase === "HOLDING" ||
+          f.status === "Scheduled" ||
+          f.status === "Departed" ||
+          f.status === "Diverted"
+        ) {
+          this._fadeOutTrail(f.flight_id);
+          const oldEl = this.trailNodes.get(f.flight_id);
+          if (oldEl) {
+            oldEl.remove();
+            this.trailNodes.delete(f.flight_id);
+          }
+          return;
+        }
+        activeTrailIds.add(f.flight_id);
+        const hist = this.trailHistory.get(f.flight_id) || [];
+        const track = this.flightTracks.get(f.flight_id);
+        const pos = track && track.lastDrawnPos ? track.lastDrawnPos : [f.x ?? 500, f.y ?? 300];
+        const rx = Math.round(pos[0] * 10) / 10;
+        const ry = Math.round(pos[1] * 10) / 10;
+        const last = hist[hist.length - 1];
+        if (!last || Math.hypot(rx - last[0], ry - last[1]) >= 16) {
+          hist.push([rx, ry]);
+          if (hist.length > 24) hist.shift();
+          this.trailHistory.set(f.flight_id, hist);
+        }
+        const style = this.getAircraftVisualStyle(f);
+        const isGround =
+          f.movement_phase === "TAXI_TO_STAND" ||
+          f.movement_phase === "PUSHBACK" ||
+          f.movement_phase === "TAXI_TO_QUEUE" ||
+          f.movement_phase === "TAXI_TO_RUNWAY";
+        let polyEl = this.trailNodes.get(f.flight_id);
+        if (!polyEl) {
+          const ptsList = hist.length >= 1 ? [...hist, [rx, ry]] : [[rx, ry], [rx, ry]];
+          polyEl = el("polyline", {
+            "data-trail-fid": f.flight_id,
+            points: ptsList.map((p) => `${p[0]},${p[1]}`).join(" "),
+            fill: "none",
+            stroke: style.color,
+            "stroke-width": isGround ? 1.5 : 1.2,
+            "stroke-dasharray": isGround ? "4 3" : "2 3",
+            opacity: isGround ? 0.42 : 0.35,
+          });
+          this.trailLayer.appendChild(polyEl);
+          this.trailNodes.set(f.flight_id, polyEl);
+        } else {
+          polyEl.setAttribute("stroke", style.color);
+          polyEl.setAttribute("stroke-width", isGround ? "1.5" : "1.2");
+          polyEl.setAttribute("stroke-dasharray", isGround ? "4 3" : "2 3");
+          polyEl.setAttribute("opacity", isGround ? "0.42" : "0.35");
+        }
+      });
+
+      for (const [fid, node] of this.trailNodes.entries()) {
+        if (!activeTrailIds.has(fid)) {
+          node.remove();
+          this.trailNodes.delete(fid);
+        }
+      }
+
+      // Remove stale fade elements then render active fades
+      this.trailLayer.querySelectorAll("[data-fade-fid]").forEach((n) => n.remove());
+      for (const [fid, fade] of this.fadingTrails.entries()) {
+        const age = now - fade.startedAt;
+        if (age > 420) {
+          this.fadingTrails.delete(fid);
+          continue;
+        }
+        const alpha = fade.opacity * (1 - age / 420);
+        this.trailLayer.appendChild(
+          el("polyline", {
+            "data-fade-fid": fid,
+            points: fade.points.map((p) => `${p[0]},${p[1]}`).join(" "),
+            fill: "none",
+            stroke: "#64748b",
+            "stroke-width": 1.2,
+            "stroke-dasharray": "2 3",
+            opacity: alpha.toFixed(2),
+          })
+        );
+      }
+
+      if (!this.visibility.routes) {
+        if (this._lastRouteSig !== "OFF") {
+          this._lastRouteSig = "OFF";
+          this.routeLayer.innerHTML = "";
+        }
+        return;
+      }
+
+      const selected = (flights || []).find((f) => f.flight_id === selectedFlightId);
+      const routeSig = selected
+        ? `SEL:${selected.flight_id}:${selected.route_id ?? 0}`
+        : (flights || [])
+            .filter((f) => f.movement_phase === "FINAL_APPROACH" || f.movement_phase === "TAXI_TO_RUNWAY" || f.movement_phase === "TAXI_TO_STAND")
