@@ -848,3 +848,238 @@
         ? `SEL:${selected.flight_id}:${selected.route_id ?? 0}`
         : (flights || [])
             .filter((f) => f.movement_phase === "FINAL_APPROACH" || f.movement_phase === "TAXI_TO_RUNWAY" || f.movement_phase === "TAXI_TO_STAND")
+            .map((f) => `${f.flight_id}:${f.route_id ?? 0}:${f.priority}`)
+            .join("|");
+      if (routeSig === this._lastRouteSig) return;
+      this._lastRouteSig = routeSig;
+      this.routeLayer.innerHTML = "";
+      if (selected && Array.isArray(selected.route_waypoints) && selected.route_waypoints.length >= 2) {
+        const pts = selected.route_waypoints.map((c) => `${c[0]},${c[1]}`).join(" ");
+        this.routeLayer.appendChild(
+          el("polyline", {
+            points: pts,
+            fill: "none",
+            stroke: "#38bdf8",
+            "stroke-width": 2.6,
+            "stroke-dasharray": "6 4",
+            "stroke-linecap": "round",
+            "stroke-linejoin": "round",
+            opacity: 0.88,
+          })
+        );
+      } else {
+        (flights || []).forEach((f) => {
+          if (
+            f.movement_phase === "FINAL_APPROACH" ||
+            f.movement_phase === "TAXI_TO_RUNWAY" ||
+            f.movement_phase === "TAXI_TO_STAND"
+          ) {
+            if (Array.isArray(f.route_waypoints) && f.route_waypoints.length >= 2) {
+              const pts = f.route_waypoints.map((c) => `${c[0]},${c[1]}`).join(" ");
+              this.routeLayer.appendChild(
+                el("polyline", {
+                  points: pts,
+                  fill: "none",
+                  stroke: f.priority === 1 ? "#ef4444" : "#38bdf8",
+                  "stroke-width": 1.7,
+                  "stroke-dasharray": "6 4",
+                  opacity: 0.45,
+                })
+              );
+            }
+          }
+        });
+      }
+    }
+
+    renderAircraft(flights, selectedFlightId) {
+      const activeIds = new Set();
+      const now = performance.now();
+
+      (flights || []).forEach((f) => {
+        if (f.movement_phase === "OUTSIDE_RADAR" || f.status === "Scheduled" || f.status === "Departed" || f.status === "Diverted") {
+          return;
+        }
+        activeIds.add(f.flight_id);
+
+        const style = this.getAircraftVisualStyle(f);
+        const isSelected = f.flight_id === selectedFlightId;
+        const baseDist = computeBaseDistance(f.route_waypoints, f.waypoint_index, f.segment_progress);
+        const prevTrack = this.flightTracks.get(f.flight_id);
+        const sameRoute = prevTrack && prevTrack.routeId === (f.route_id ?? 0);
+        const unchangedDist = sameRoute && Math.abs(baseDist - prevTrack.baseDist) < 1e-4;
+
+        if (unchangedDist) {
+          this.flightTracks.set(f.flight_id, {
+            ...prevTrack,
+            flight: f,
+          });
+        } else {
+          let rateAdj = 1.0;
+          if (sameRoute && prevTrack && now - prevTrack.syncTime > 80) {
+            const expectedDelta = (Number(f.speed_px_per_sec) || 0) * this.speedMultiplier * ((now - prevTrack.syncTime) / 1000);
+            const actualDelta = baseDist - prevTrack.baseDist;
+            if (expectedDelta > 2 && actualDelta > 0) {
+              rateAdj = Math.max(0.92, Math.min(1.1, actualDelta / expectedDelta));
+            }
+          }
+          this.flightTracks.set(f.flight_id, {
+            flight: f,
+            routeId: f.route_id ?? 0,
+            baseDist,
+            renderedDist: sameRoute ? Math.max(prevTrack.renderedDist, baseDist) : baseDist,
+            syncTime: now,
+            rateAdj,
+            lastDrawnPos: prevTrack ? prevTrack.lastDrawnPos : [f.x ?? 500, f.y ?? 300],
+          });
+        }
+
+        let group = this.aircraftNodes.get(f.flight_id);
+        if (!group) {
+          group = el("g", {
+            class: "aircraft-node",
+            "data-flight-id": f.flight_id,
+          });
+          group.addEventListener("click", () => {
+            if (typeof this.onSelectFlight === "function") {
+              this.onSelectFlight(f.flight_id);
+            }
+          });
+          group.style.transform = `translate(${f.x ?? 500}px, ${f.y ?? 300}px)`;
+          this.aircraftLayer.appendChild(group);
+          this.aircraftNodes.set(f.flight_id, group);
+        }
+
+        const remTicks =
+          f.priority === 1 && f.emergency_deadline_tick != null && f.status !== "Landed/At Stand" && f.status !== "Departed"
+            ? Math.max(0, f.emergency_deadline_tick - this.currentTick)
+            : "";
+        const visualSig = `${style.color}|${style.emergency}|${isSelected}|${f.status}|${f.held_by_controller}|${remTicks}|${this.visibility.labels}|${Math.round(f.heading ?? 90)}`;
+        if (group.dataset.visualSig === visualSig) {
+          return;
+        }
+        group.dataset.visualSig = visualSig;
+        group.innerHTML = "";
+
+        if (isSelected || style.emergency) {
+          group.appendChild(
+            el("circle", {
+              cx: 0,
+              cy: 0,
+              r: isSelected ? 19 : 16,
+              fill: "none",
+              stroke: style.color,
+              "stroke-width": isSelected ? 2 : 1.5,
+              "stroke-opacity": isSelected ? 0.95 : 0.75,
+              "stroke-dasharray": isSelected ? "none" : "4 3",
+              class: style.emergency ? "aircraft-ring aircraft-emergency-pulse" : "aircraft-ring",
+            })
+          );
+        }
+
+        const iconGroup = el("g", {
+          class: "aircraft-icon-rot",
+          transform: `rotate(${f.heading ?? 90}) scale(1.2)`,
+        });
+        iconGroup.appendChild(
+          el("path", {
+            d: "M 0 -11 L 2.5 -3 L 11 2 L 11 4.5 L 2.5 2 L 2.5 7.5 L 6 10 L 6 11.5 L 0 10 L -6 11.5 L -6 10 L -2.5 7.5 L -2.5 2 L -11 4.5 L -11 2 L -2.5 -3 Z",
+            fill: style.color,
+            stroke: "#080e1a",
+            "stroke-width": 0.8,
+          })
+        );
+        group.appendChild(iconGroup);
+        group._iconG = iconGroup;
+
+        if (this.visibility.labels) {
+          group.appendChild(
+            el("rect", {
+              x: -26,
+              y: 13,
+              width: 52,
+              height: 14,
+              rx: 3,
+              fill: "rgba(10, 16, 29, 0.88)",
+              stroke: isSelected ? style.color : "rgba(148, 163, 184, 0.25)",
+              "stroke-width": 0.9,
+            })
+          );
+
+          if (f.status === "Crashed") {
+            group.appendChild(
+              el("text", { x: 0, y: -18, "text-anchor": "middle", fill: "#ef4444", "font-size": "9", "font-weight": "700", "font-family": "JetBrains Mono, monospace" }, "CRASHED")
+            );
+          } else if (f.held_by_controller) {
+            group.appendChild(
+              el("text", { x: 0, y: -18, "text-anchor": "middle", fill: "#f59e0b", "font-size": "8.5", "font-weight": "700", "font-family": "JetBrains Mono, monospace" }, "HOLD")
+            );
+          } else if (f.priority === 1 && f.emergency_deadline_tick != null && f.status !== "Landed/At Stand" && f.status !== "Departed") {
+            const left = Math.max(0, f.emergency_deadline_tick - this.currentTick);
+            group.appendChild(
+              el("text", { x: 0, y: -18, "text-anchor": "middle", fill: "#ef4444", "font-size": "9", "font-weight": "700", "font-family": "JetBrains Mono, monospace" }, `⏱ ${left}t`)
+            );
+          }
+
+          group.appendChild(
+            el(
+              "text",
+              {
+                x: 0,
+                y: 23,
+                "text-anchor": "middle",
+                fill: style.color,
+                "font-size": "9.5",
+                "font-weight": "700",
+                "font-family": "JetBrains Mono, monospace",
+              },
+              f.flight_id
+            )
+          );
+        }
+      });
+
+      for (const [id, node] of this.aircraftNodes.entries()) {
+        if (!activeIds.has(id)) {
+          node.remove();
+          this.aircraftNodes.delete(id);
+          this.flightTracks.delete(id);
+        }
+      }
+    }
+
+    reset() {
+      this.trailHistory.clear();
+      this.trailNodes.forEach((n) => n.remove());
+      this.trailNodes.clear();
+      this.fadingTrails.clear();
+      this.flightTracks.clear();
+      this.aircraftNodes.forEach((n) => n.remove());
+      this.aircraftNodes.clear();
+      this._lastStandSig = "";
+      this._lastRwySig = "";
+      this._lastRouteSig = "";
+      if (this.trailLayer) this.trailLayer.innerHTML = "";
+      if (this.routeLayer) this.routeLayer.innerHTML = "";
+    }
+
+    update(state, selectedFlightId) {
+      if (!state) return;
+      this.lastState = state;
+      this.lastSelectedFlightId = selectedFlightId;
+      const sim = state.simulation || {};
+      this.currentTick = sim.tick || 0;
+      this.simRunning = Boolean(sim.running);
+      this.simGameOver = Boolean(sim.game_over);
+      this.speedMultiplier = Number(sim.speed_multiplier) || 1;
+
+      const layout = state.airport ? state.airport.layout : null;
+      this.renderInfrastructure(layout, state.flights);
+      this.renderRunways(state.runways, layout);
+      this.renderActiveRoutesAndTrails(state.flights, selectedFlightId, state.last_taxi_route);
+      this.renderAircraft(state.flights, selectedFlightId);
+    }
+  }
+
+  global.AirportRadar = AirportRadar;
+})(window);
