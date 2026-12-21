@@ -388,3 +388,233 @@
     renderInfrastructure(airport, flights) {
       const cfg = airport || DEFAULT_AIRPORT;
 
+      if (!this.infraRendered) {
+        this.infraLayer.innerHTML = "";
+        this.waypointsLayer.innerHTML = "";
+
+        this.taxiwayGroup = el("g", { id: "radar-taxiways-group" });
+        this.infraLayer.appendChild(this.taxiwayGroup);
+
+        // Runway exits, hold-short connectors, and stand apron links
+        const connectors = [
+          "M 220 125 L 210 160 L 250 255",
+          "M 720 125 L 765 195 L 750 255",
+          "M 250 195 L 250 255",
+          "M 750 195 L 750 255",
+          "M 250 385 L 250 445",
+          "M 750 385 L 750 415 L 750 445",
+          "M 250 385 L 235 445 L 280 515",
+          "M 750 385 L 790 480 L 780 515",
+        ];
+        (cfg.stands || DEFAULT_AIRPORT.stands).forEach((st) => {
+          connectors.push(`M ${st.x} 385 L ${st.x} ${st.y}`);
+        });
+
+        connectors.forEach((d) => {
+          this.taxiwayGroup.appendChild(
+            el("path", {
+              d,
+              stroke: "#24344d",
+              "stroke-width": 7,
+              "stroke-linecap": "round",
+              "stroke-linejoin": "round",
+              fill: "none",
+            })
+          );
+        });
+
+        // Main Unified Taxiways
+        (cfg.taxiways || DEFAULT_AIRPORT.taxiways).forEach((tw) => {
+          this.taxiwayGroup.appendChild(
+            el("path", {
+              d: tw.path,
+              stroke: "#293b57",
+              "stroke-width": 11,
+              "stroke-linecap": "round",
+              "stroke-linejoin": "round",
+              fill: "none",
+            })
+          );
+          this.taxiwayGroup.appendChild(
+            el("path", {
+              d: tw.path,
+              stroke: "#f59e0b",
+              "stroke-width": 1.1,
+              "stroke-dasharray": "7 7",
+              opacity: 0.42,
+              fill: "none",
+            })
+          );
+          if (tw.id === "TAXIWAY-A" || tw.id === "TAXIWAY-B") {
+            this.taxiwayGroup.appendChild(
+              el(
+                "text",
+                {
+                  x: tw.x,
+                  y: tw.y - 10,
+                  "text-anchor": "middle",
+                  fill: "#64748b",
+                  "font-size": "9.5",
+                  "font-family": "JetBrains Mono, monospace",
+                },
+                tw.id
+              )
+            );
+          }
+        });
+
+        // Non-overlapping Terminal-A concourse (y=274..298)
+        const term = cfg.terminal || DEFAULT_AIRPORT.terminal;
+        this.infraLayer.appendChild(
+          el("rect", {
+            x: term.x,
+            y: term.y,
+            width: term.width,
+            height: term.height,
+            rx: 6,
+            fill: "#172234",
+            stroke: "#00e5ff",
+            "stroke-opacity": 0.4,
+            "stroke-width": 1.5,
+          })
+        );
+        this.infraLayer.appendChild(
+          el(
+            "text",
+            {
+              x: term.x + term.width / 2,
+              y: term.y + term.height / 2 + 4,
+              "text-anchor": "middle",
+              fill: "#cbd5e1",
+              "font-size": "10.5",
+              "font-weight": "700",
+              "letter-spacing": "2",
+              "font-family": "JetBrains Mono, monospace",
+            },
+            "TERMINAL-A"
+          )
+        );
+
+        // Stands container (updated dynamically for occupancy)
+        this.standsGroup = el("g", { id: "radar-stands-group" });
+        this.infraLayer.appendChild(this.standsGroup);
+
+        // Departure Queue Staging Slots (DEP-Q-1..8 & DEP-OVERFLOW-1..4)
+        (cfg.departure_queue_slots || DEFAULT_AIRPORT.departure_queue_slots).forEach((slot) => {
+          const isOverflow = slot.id.startsWith("DEP-OVERFLOW");
+          const shortLbl = isOverflow ? slot.id.replace("DEP-OVERFLOW-", "OV") : slot.id.replace("DEP-Q-", "Q");
+          this.waypointsLayer.appendChild(
+            el("rect", {
+              x: slot.x - 8,
+              y: slot.y - 8,
+              width: 16,
+              height: 16,
+              rx: 3,
+              fill: isOverflow ? "rgba(245, 158, 11, 0.1)" : "rgba(16, 185, 129, 0.12)",
+              stroke: isOverflow ? "rgba(245, 158, 11, 0.45)" : "rgba(16, 185, 129, 0.5)",
+              "stroke-width": 1,
+            })
+          );
+          this.waypointsLayer.appendChild(
+            el(
+              "text",
+              {
+                x: slot.x,
+                y: slot.y + 17,
+                "text-anchor": "middle",
+                fill: isOverflow ? "#f59e0b" : "#10b981",
+                "font-size": "7.5",
+                "font-family": "JetBrains Mono, monospace",
+                opacity: 0.85,
+              },
+              shortLbl
+            )
+          );
+        });
+
+        // Holding & Hold-Short Markers
+        (cfg.waiting_positions || DEFAULT_AIRPORT.waiting_positions).forEach((wp) => {
+          const isHoldShort = wp.id.startsWith("HOLD-SHORT");
+          if (isHoldShort) {
+            this.waypointsLayer.appendChild(
+              el("line", {
+                x1: wp.x - 10,
+                y1: wp.y,
+                x2: wp.x + 10,
+                y2: wp.y,
+                stroke: "#f59e0b",
+                "stroke-width": 2.2,
+                "stroke-dasharray": "3 2",
+              })
+            );
+          } else {
+            this.waypointsLayer.appendChild(
+              el("circle", {
+                cx: wp.x,
+                cy: wp.y,
+                r: 4,
+                fill: "none",
+                stroke: "rgba(0, 229, 255, 0.45)",
+                "stroke-width": 1.2,
+              })
+            );
+          }
+          this.waypointsLayer.appendChild(
+            el(
+              "text",
+              {
+                x: wp.x,
+                y: wp.y + (isHoldShort ? -7 : 15),
+                "text-anchor": "middle",
+                fill: isHoldShort ? "#f59e0b" : "#64748b",
+                "font-size": "8",
+                "font-family": "JetBrains Mono, monospace",
+              },
+              wp.id
+            )
+          );
+        });
+
+        this.infraRendered = true;
+      }
+
+      if (this.taxiwayGroup) {
+        this.taxiwayGroup.style.display = this.visibility.taxiways ? "" : "none";
+      }
+
+      // Render S1-S8 stand occupancy dynamically (cached by signature)
+      if (this.standsGroup) {
+        const standOccupants = new Map();
+        (flights || []).forEach((f) => {
+          if (
+            f.position &&
+            f.position.startsWith("STAND-") &&
+            f.status !== "Departed" &&
+            f.status !== "Diverted" &&
+            f.status !== "Crashed" &&
+            (f.movement_phase === "AT_STAND" ||
+              f.movement_phase === "TAXI_TO_STAND" ||
+              f.movement_phase === "PUSHBACK")
+          ) {
+            standOccupants.set(f.position, f.flight_id);
+          }
+        });
+        const standSig = (cfg.stands || DEFAULT_AIRPORT.stands)
+          .map((s) => `${s.id}:${standOccupants.get(s.id) || ""}`)
+          .join("|");
+        if (standSig !== this._lastStandSig) {
+          this._lastStandSig = standSig;
+          this.standsGroup.innerHTML = "";
+          (cfg.stands || DEFAULT_AIRPORT.stands).forEach((st) => {
+            const occ = standOccupants.get(st.id);
+            this.standsGroup.appendChild(
+              el("rect", {
+                x: st.x - 13,
+                y: st.y - 11,
+                width: 26,
+                height: 22,
+                rx: 4,
+                fill: occ ? "rgba(245, 158, 11, 0.16)" : "rgba(59, 130, 246, 0.10)",
+                stroke: occ ? "rgba(245, 158, 11, 0.75)" : "rgba(56, 189, 248, 0.45)",
+                "stroke-dasharray": occ ? "none" : "3 2",
+              })
