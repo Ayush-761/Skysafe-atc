@@ -228,3 +228,123 @@
             <div class="sim-bar-left">
               <span class="sim-bar-title">Simulation Control</span>
               <button class="btn btn-primary btn-sm" id="btn-sim-start" title="Start Simulation Clock (Manual Tower)">▶ Start</button>
+              <button class="btn btn-auto-sim" id="btn-auto-sim" title="Toggle Full Auto Simulation">
+                <span class="auto-icon">⚡</span>
+                <span id="btn-auto-sim-label">Auto Simulation (OFF)</span>
+              </button>
+              <button class="btn btn-secondary btn-sm" id="btn-sim-pause" title="Pause Simulation">⏸ Pause</button>
+              <button class="btn btn-secondary btn-sm hidden" id="btn-sim-resume" title="Resume Simulation">▶ Resume</button>
+              <button class="btn btn-ghost btn-sm" id="btn-sim-stop" title="Stop Auto Mode">■ Stop</button>
+              <button class="btn btn-secondary btn-sm" id="btn-sim-step" title="Manual Step (+30 min)">Step +30m</button>
+            </div>
+
+            <div class="sim-bar-mid">
+              <span class="muted-text" style="font-size:12px;">Speed:</span>
+              <div class="speed-pills" role="group" aria-label="Simulation Speed">
+                <button class="speed-btn active" data-speed="1">1x</button>
+                <button class="speed-btn" data-speed="2">2x</button>
+                <button class="speed-btn" data-speed="5">5x</button>
+              </div>
+              <span id="emergency-speed-badge" class="badge-red mono hidden">EMERGENCY SPEED OVERRIDE - 1x</span>
+            </div>
+
+            <div class="sim-bar-right">
+              <span class="muted-text" style="font-size:12px;">Next Event:</span>
+              <span class="mono text-cyan" id="sim-next-event" style="font-size:12px;">Idle</span>
+              <span class="tick-badge mono" id="sim-tick">T+0</span>
+            </div>
+          </div>
+
+          <!-- Main Radar + Right Supervisor/Emergency/Flight Column -->
+          <div class="dashboard-main-grid">
+            <!-- SVG Radar & Ground Map -->
+            <div class="panel radar-panel">
+              <div class="panel-header">
+                <div class="panel-title-group">
+                  <h2 class="panel-title">Airport Radar &amp; Ground Map</h2>
+                  <span class="panel-subtitle mono">4 RUNWAYS · 8 STANDS · DIJKSTRA TAXIWAY NETWORK</span>
+                </div>
+                <div class="radar-header-controls">
+                  <div class="radar-layer-toggles" role="group" aria-label="Radar Visibility Toggles">
+                    <button class="toggle-pill active" id="tog-routes" data-layer="routes" title="Toggle Active Routes">Routes</button>
+                    <button class="toggle-pill active" id="tog-labels" data-layer="labels" title="Toggle Aircraft Labels">Labels</button>
+                    <button class="toggle-pill active" id="tog-trails" data-layer="trails" title="Toggle Aircraft Trails">Trails</button>
+                    <button class="toggle-pill active" id="tog-taxiways" data-layer="taxiways" title="Toggle Taxiways">Taxiways</button>
+                  </div>
+                  <div class="view-toggle-group">
+                    <button class="toggle-pill active" id="btn-radar-view">Radar View</button>
+                    <button class="toggle-pill" id="btn-list-view">List View</button>
+                  </div>
+                </div>
+              </div>
+
+              <div class="radar-viewport" id="radar-viewport-wrap">
+                <svg id="airport-radar" viewBox="0 0 1000 600" preserveAspectRatio="xMidYMid meet" role="img" aria-label="SkySafe International Airport Radar">
+                  <defs>
+                    <pattern id="radar-grid" width="40" height="40" patternUnits="userSpaceOnUse">
+                      <path d="M 40 0 L 0 0 0 40" fill="none" stroke="rgba(0, 229, 255, 0.055)" stroke-width="1"/>
+                    </pattern>
+                    <radialGradient id="radar-glow" cx="50%" cy="50%" r="55%">
+                      <stop offset="0%" stop-color="rgba(0, 229, 255, 0.09)"/>
+                      <stop offset="100%" stop-color="rgba(8, 14, 26, 0)"/>
+                    </radialGradient>
+                  </defs>
+                  <rect width="1000" height="600" fill="#070e1b"/>
+                  <rect width="1000" height="600" fill="url(#radar-grid)"/>
+                  <rect width="1000" height="600" fill="url(#radar-glow)"/>
+                  <g class="radar-rings" stroke="rgba(0, 229, 255, 0.12)" fill="none" stroke-dasharray="4 6">
+                    <circle cx="500" cy="300" r="130"/>
+                    <circle cx="500" cy="300" r="245"/>
+                    <circle cx="500" cy="300" r="365"/>
+                    <circle cx="500" cy="300" r="480"/>
+                  </g>
+                  <!-- Compass N -->
+                  <g transform="translate(36, 36)">
+                    <circle cx="0" cy="0" r="14" fill="rgba(15, 23, 42, 0.8)" stroke="rgba(0, 229, 255, 0.35)"/>
+                    <text x="0" y="4" text-anchor="middle" fill="#00e5ff" font-size="11" font-weight="700" font-family="JetBrains Mono, monospace">N</text>
+                  </g>
+                  <g id="radar-infrastructure"></g>
+                  <g id="radar-runways"></g>
+                  <g id="radar-waypoints"></g>
+                  <g id="radar-aircraft"></g>
+                </svg>
+
+                <!-- Radar Legend Overlay (bottom-left) -->
+                <div class="radar-legend-overlay">
+                  <span class="legend-item"><span class="legend-dot cyan"></span>Incoming</span>
+                  <span class="legend-item"><span class="legend-dot green"></span>Outgoing</span>
+                  <span class="legend-item"><span class="legend-dot amber"></span>Low Fuel</span>
+                  <span class="legend-item"><span class="legend-dot red"></span>Emergency / Fault</span>
+                </div>
+
+                <!-- Radar Zoom Controls (bottom-right) -->
+                <div class="radar-zoom-controls">
+                  <button class="zoom-btn" id="btn-zoom-in" title="Zoom In">+</button>
+                  <button class="zoom-btn" id="btn-zoom-out" title="Zoom Out">−</button>
+                  <button class="zoom-btn" id="btn-zoom-reset" title="Fit-to-Airport">⌖</button>
+                </div>
+              </div>
+
+              <!-- Radar List View (toggled by List View button) -->
+              <div class="radar-list-view hidden" id="radar-list-view">
+                <div class="table-wrap">
+                  <table class="data-table">
+                    <thead>
+                      <tr>
+                        <th>Flight</th>
+                        <th>Dir</th>
+                        <th>Status</th>
+                        <th>Phase</th>
+                        <th>Priority</th>
+                        <th>Fuel</th>
+                        <th>Pos / RWY</th>
+                        <th>Action</th>
+                      </tr>
+                    </thead>
+                    <tbody id="radar-list-tbody"></tbody>
+                  </table>
+                </div>
+              </div>
+            </div>
+
+            <!-- Right Column: Emergency Alert / Auto Supervisor + Selected Flight -->
