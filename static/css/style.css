@@ -188,3 +188,213 @@ body {
 }
 
 .nav-badge.badge-danger {
+  background: rgba(239, 68, 68, 0.22);
+  color: #fca5a5;
+}
+
+.sidebar-tower-art {
+  margin-top: 12px;
+  border-radius: 10px;
+  overflow: hidden;
+  border: 1px solid var(--border-subtle);
+  background: #071222;
+}
+
+.tower-art-caption {
+  font-size: 10px;
+  text-align: center;
+  padding: 4px 6px;
+  color: var(--text-muted);
+  background: rgba(15, 23, 42, 0.85);
+}
+
+/* ==================== MAIN & TOPBAR ==================== */
+.main-area {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.topbar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 18px;
+  background: rgba(10, 22, 41, 0.9);
+  border-bottom: 1px solid var(--border-subtle);
+  flex-wrap: wrap;
+}
+
+.topbar-left, .topbar-right {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.airport-identity {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.tower-badge-icon {
+  font-size: 20px;
+  width: 34px;
+  height: 34px;
+  border-radius: 8px;
+  background: rgba(59, 130, 246, 0.15);
+  border: 1px solid var(--border-subtle);
+  display: grid;
+  place-items: center;
+}
+
+.airport-name {
+  font-size: 15.5px;
+  font-weight: 700;
+  color: #fff;
+}
+
+.airport-sub {
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
+.status-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 5px 11px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.4px;
+}
+
+.status-operational {
+  background: rgba(16, 185, 129, 0.16);
+  border: 1px solid rgba(16, 185, 129, 0.45);
+  color: #6ee7b7;
+}
+
+.status-caution {
+  background: rgba(245, 158, 11, 0.18);
+  border: 1px solid rgba(245, 158, 11, 0.45);
+  color: #fcd34d;
+}
+
+.status-alert {
+  background: rgba(239, 68, 68, 0.22);
+  border: 1px solid rgba(239, 68, 68, 0.55);
+  color: #fca5a5;
+}
+
+.pulse-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+.weather-widget, .sim-clock-box {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 10px;
+  border-radius: 8px;
+  background: var(--bg-card);
+  border: 1px solid var(--border-subtle);
+}
+
+.sim-clock-box { flex-direction: column; align-items: flex-end; gap: 0; }
+.wx-icon { font-size: 16px; }
+.wx-main { font-size: 12px; font-weight: 600; color: #fff; }
+.wx-sub, .clock-label { font-size: 10px; color: var(--text-muted); }
+.clock-value { font-size: 14px; font-weight: 700; color: var(--cyan); }
+
+.utility-controls { display: flex; gap: 6px; }
+
+/* ==================== VIEWS & CARDS ==================== */
+.views-container {
+  padding: 12px 16px 16px;
+  flex: 1;
+}
+
+.view { display: none; flex-direction: column; gap: 12px; }
+.view.active { display: flex; }
+
+.stats-strip {
+  display: grid;
+  grid-template-columns: repeat(8, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.stat-card {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 11px;
+  border-radius: 10px;
+  background: linear-gradient(180deg, rgba(19, 34, 58, 0.95), rgba(13, 24, 42, 0.95));
+  border: 1px solid var(--border-subtle);
+}
+
+.stat-icon {
+  width: 30px;
+  height: 30px;
+  border-radius: 8px;
+  display: grid;
+  place-items: center;
+  background: rgba(0, 229, 255, 0.1);
+  color: var(--cyan);
+  font-size: 14px;
+  flex-shrink: 0;
+}
+
+.stat-card.accent-green .stat-icon { background: rgba(16, 185, 129, 0.14); color: var(--green); }
+.stat-card.accent-amber .stat-icon { background: rgba(245, 158, 11, 0.14); color: var(--amber); }
+.stat-card.accent-red .stat-icon { background: rgba(239, 68, 68, 0.14); color: var(--red); }
+.stat-card.accent-purple .stat-icon { background: rgba(168, 85, 247, 0.14); color: var(--purple); }
+
+.stat-label { display: block; font-size: 11px; color: var(--text-muted); }
+.stat-value { display: block; font-size: 18px; font-weight: 700; color: #fff; }
+
+/* ==================== SIMULATION CONTROL BAR ==================== */
+.sim-control-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px 12px;
+  border-radius: 10px;
+  background: var(--bg-panel);
+  border: 1px solid var(--border-subtle);
+  flex-wrap: wrap;
+}
+
+.sim-bar-left, .sim-bar-mid, .sim-bar-right {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.sim-bar-title { font-weight: 600; font-size: 12.5px; color: #fff; margin-right: 4px; }
+
+.btn-auto-sim {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 14px;
+  border-radius: 8px;
+  border: 1px solid rgba(16, 185, 129, 0.5);
+  background: rgba(16, 185, 129, 0.16);
+  color: #6ee7b7;
+  font-weight: 700;
+  font-size: 12.5px;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.btn-auto-sim.active {
+  background: linear-gradient(90deg, #059669, #10b981);
