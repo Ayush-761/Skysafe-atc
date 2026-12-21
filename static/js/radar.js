@@ -618,3 +618,103 @@
                 stroke: occ ? "rgba(245, 158, 11, 0.75)" : "rgba(56, 189, 248, 0.45)",
                 "stroke-dasharray": occ ? "none" : "3 2",
               })
+            );
+            this.standsGroup.appendChild(
+              el(
+                "text",
+                {
+                  x: st.x,
+                  y: st.y + 22,
+                  "text-anchor": "middle",
+                  fill: occ ? "#f59e0b" : "#94a3b8",
+                  "font-size": "8.5",
+                  "font-weight": "700",
+                  "font-family": "JetBrains Mono, monospace",
+                },
+                occ ? `${st.id.replace("STAND-", "S")}·${occ}` : st.id.replace("STAND-", "S")
+              )
+            );
+          });
+        }
+      }
+    }
+
+    renderRunways(runways, layout) {
+      const list = runways && runways.length ? runways : DEFAULT_AIRPORT.runways;
+      const rwySig = list.map((r) => `${r.runway_id}:${r.status}:${r.assigned_flight_id || ""}`).join("|");
+      if (rwySig === this._lastRwySig) return;
+      this._lastRwySig = rwySig;
+
+      this.runwaysLayer.innerHTML = "";
+      const layoutMap = new Map(((layout && layout.runways) || DEFAULT_AIRPORT.runways).map((r) => [r.runway_id, r]));
+
+      list.forEach((rwy, idx) => {
+        const geo = layoutMap.get(rwy.runway_id) || DEFAULT_AIRPORT.runways[idx] || { x1: 250, x2: 750, y1: 125 + idx * 100 };
+        const xLeft = Math.min(geo.x1, geo.x2);
+        const xRight = Math.max(geo.x1, geo.x2);
+        const y = geo.y1;
+        const width = 26;
+        const { strokeColor, fillColor, label } = getRunwayStyle(rwy);
+
+        const g = el("g", { class: "runway-group" });
+        g.appendChild(
+          el("rect", {
+            x: xLeft,
+            y: y - width / 2,
+            width: xRight - xLeft,
+            height: width,
+            rx: 4,
+            fill: fillColor,
+            stroke: strokeColor,
+            "stroke-width": 2,
+          })
+        );
+        g.appendChild(
+          el("line", {
+            x1: xLeft + 22,
+            y1: y,
+            x2: xRight - 22,
+            y2: y,
+            stroke: rwy.status === "Temporarily Closed" ? "#ef4444" : "#e2e8f0",
+            "stroke-width": 1.6,
+            "stroke-dasharray": "14 10",
+            opacity: 0.65,
+          })
+        );
+        g.appendChild(
+          el(
+            "text",
+            {
+              x: xLeft + 12,
+              y: y - width / 2 - 7,
+              fill: "#e2e8f0",
+              "font-size": "11",
+              "font-weight": "700",
+              "font-family": "JetBrains Mono, monospace",
+            },
+            rwy.runway_id
+          )
+        );
+        g.appendChild(
+          el(
+            "text",
+            {
+              x: xRight - 12,
+              y: y - width / 2 - 7,
+              "text-anchor": "end",
+              fill: strokeColor,
+              "font-size": "9.5",
+              "font-weight": "700",
+              "font-family": "JetBrains Mono, monospace",
+            },
+            label
+          )
+        );
+        this.runwaysLayer.appendChild(g);
+      });
+    }
+
+    getAircraftVisualStyle(flight) {
+      if (flight.priority === 1) return { color: "#ef4444", emergency: true };
+      if (flight.priority === 2) return { color: "#f59e0b", emergency: false };
+      if (flight.direction === "Departure") return { color: "#10b981", emergency: false };
