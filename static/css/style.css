@@ -1,0 +1,190 @@
+/* SKYSAFE ATC — Modern Dark Aviation Control Tower Theme */
+:root {
+  --bg-main: #060d19;
+  --bg-sidebar: #091324;
+  --bg-panel: #0e1a2e;
+  --bg-card: #13223a;
+  --border-subtle: rgba(56, 189, 248, 0.16);
+  --border-strong: rgba(0, 229, 255, 0.38);
+  --text-primary: #e2e8f0;
+  --text-muted: #94a3b8;
+  --cyan: #00e5ff;
+  --blue: #3b82f6;
+  --green: #10b981;
+  --amber: #f59e0b;
+  --red: #ef4444;
+  --purple: #a855f7;
+}
+
+* { box-sizing: border-box; margin: 0; padding: 0; }
+
+body {
+  font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  background: radial-gradient(circle at 20% 0%, #0d1d36 0%, var(--bg-main) 60%);
+  color: var(--text-primary);
+  min-height: 100vh;
+  font-size: 13.5px;
+  line-height: 1.45;
+}
+
+.mono { font-family: 'JetBrains Mono', Consolas, monospace; }
+.hidden { display: none !important; }
+.muted-text { color: var(--text-muted); }
+.text-cyan { color: var(--cyan); }
+.text-green { color: var(--green); }
+.text-amber { color: var(--amber); }
+.text-red { color: var(--red); }
+
+.app-shell {
+  display: grid;
+  grid-template-columns: 232px 1fr;
+  min-height: 100vh;
+  transition: grid-template-columns 0.2s ease;
+}
+
+.app-shell.sidebar-collapsed {
+  grid-template-columns: 0px 1fr;
+}
+
+/* ==================== SIDEBAR ==================== */
+.sidebar {
+  background: linear-gradient(180deg, #0a1629 0%, #070f1d 100%);
+  border-right: 1px solid var(--border-subtle);
+  display: flex;
+  flex-direction: column;
+  padding: 14px 12px;
+  overflow: hidden;
+  transition: padding 0.2s ease;
+}
+
+.app-shell.sidebar-collapsed .sidebar {
+  padding: 0;
+  border-right: none;
+}
+
+.sidebar-close-btn {
+  margin-left: auto;
+  background: rgba(56, 189, 248, 0.1);
+  border: 1px solid var(--border-subtle);
+  color: var(--text-muted);
+  border-radius: 6px;
+  width: 24px;
+  height: 24px;
+  cursor: pointer;
+  font-size: 13px;
+  line-height: 1;
+  display: grid;
+  place-items: center;
+}
+
+.sidebar-close-btn:hover {
+  color: #fff;
+  border-color: var(--cyan);
+}
+
+.sidebar-toggle-btn {
+  font-size: 14px;
+  padding: 4px 8px;
+  margin-right: 4px;
+}
+
+.sidebar-brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 8px 14px;
+  border-bottom: 1px solid var(--border-subtle);
+  margin-bottom: 12px;
+}
+
+.brand-icon {
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
+  background: rgba(0, 229, 255, 0.12);
+  border: 1px solid rgba(0, 229, 255, 0.35);
+  display: grid;
+  place-items: center;
+}
+
+.brand-title {
+  display: block;
+  font-weight: 700;
+  font-size: 15px;
+  letter-spacing: 0.6px;
+  color: #fff;
+}
+
+.brand-sub {
+  display: block;
+  font-size: 10.5px;
+  color: var(--text-muted);
+}
+
+.sidebar-nav {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  flex: 1;
+}
+
+.nav-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 9px 12px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+  text-align: left;
+  transition: all 0.15s ease;
+}
+
+.nav-item:hover {
+  background: rgba(56, 189, 248, 0.08);
+  color: #fff;
+}
+
+.nav-item.active {
+  background: linear-gradient(90deg, rgba(0, 229, 255, 0.22), rgba(59, 130, 246, 0.14));
+  border-color: rgba(0, 229, 255, 0.45);
+  color: #fff;
+  box-shadow: 0 0 14px rgba(0, 229, 255, 0.14);
+}
+
+.nav-sub-group {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding-left: 16px;
+}
+
+.nav-sub {
+  padding: 6px 10px;
+  font-size: 12.5px;
+}
+
+.nav-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--cyan);
+  opacity: 0.7;
+}
+
+.nav-badge {
+  margin-left: auto;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: rgba(56, 189, 248, 0.18);
+  color: var(--cyan);
+  font-size: 11px;
+  font-family: 'JetBrains Mono', monospace;
+}
+
+.nav-badge.badge-danger {
