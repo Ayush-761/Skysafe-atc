@@ -113,3 +113,118 @@
               <div class="airport-sub">Fictional International Airport · Sector KSKY-TWR</div>
             </div>
           </div>
+          <span class="status-pill status-operational" id="airport-status-badge">
+            <span class="pulse-dot"></span>
+            <span id="airport-status-text">OPERATIONAL</span>
+          </span>
+        </div>
+
+        <div class="topbar-right">
+          <div class="weather-widget">
+            <span class="wx-icon">⛅</span>
+            <div>
+              <div class="wx-main mono" id="wx-temp">28°C</div>
+              <div class="wx-sub" id="wx-cond">Partly Cloudy</div>
+            </div>
+          </div>
+          <div class="weather-widget">
+            <span class="wx-icon">⚑</span>
+            <div>
+              <div class="wx-main mono" id="wx-wind">NE 12 km/h</div>
+              <div class="wx-sub">Surface Wind</div>
+            </div>
+          </div>
+          <div class="sim-clock-box">
+            <span class="clock-label" id="sim-date">28 Nov 2026</span>
+            <span class="clock-value mono" id="sim-clock">14:00:00</span>
+          </div>
+          <div class="utility-controls">
+            <button class="btn btn-secondary btn-xs" id="btn-sim-save" title="Save Simulation to JSON">Save</button>
+            <button class="btn btn-secondary btn-xs" id="btn-sim-load" title="Load Saved JSON">Load</button>
+            <button class="btn btn-secondary btn-xs" id="btn-sim-undo" title="Undo Last Controller Action (LIFO Stack)">Undo</button>
+            <button class="btn btn-ghost btn-xs" id="btn-sim-reset" title="Reset Simulation">Reset</button>
+          </div>
+        </div>
+      </header>
+
+      <!-- Toast Container -->
+      <div id="toast-container" class="toast-container" aria-live="polite"></div>
+
+      <!-- Crash / Game Over Banner -->
+      <div id="game-over-banner" class="emergency-banner hidden" role="alert">
+        <div class="emergency-banner-content">
+          <span class="emergency-tag">MISSION FAILED · CRASH</span>
+          <span id="game-over-text">An emergency aircraft ran out of time before landing!</span>
+        </div>
+        <button class="btn btn-danger btn-xs" id="btn-gameover-reset">Play Again (Reset)</button>
+      </div>
+
+      <!-- Views Container -->
+      <main class="views-container">
+        <!-- ==================== DASHBOARD VIEW ==================== -->
+        <section id="view-dashboard" class="view active">
+          <!-- 8 Stat Cards Strip -->
+          <div class="stats-strip">
+            <div class="stat-card accent-cyan">
+              <div class="stat-icon">✈</div>
+              <div>
+                <span class="stat-label">Total Active</span>
+                <span class="stat-value mono" id="stat-total-active">0</span>
+              </div>
+            </div>
+            <div class="stat-card accent-green">
+              <div class="stat-icon">↙</div>
+              <div>
+                <span class="stat-label">Incoming</span>
+                <span class="stat-value mono" id="stat-incoming">0</span>
+              </div>
+            </div>
+            <div class="stat-card accent-purple">
+              <div class="stat-icon">↗</div>
+              <div>
+                <span class="stat-label">Outgoing</span>
+                <span class="stat-value mono" id="stat-outgoing">0</span>
+              </div>
+            </div>
+            <div class="stat-card accent-amber">
+              <div class="stat-icon">⏳</div>
+              <div>
+                <span class="stat-label">Waiting Landing</span>
+                <span class="stat-value mono" id="stat-waiting-landing">0</span>
+              </div>
+            </div>
+            <div class="stat-card accent-cyan">
+              <div class="stat-icon">🛫</div>
+              <div>
+                <span class="stat-label">Waiting Departure</span>
+                <span class="stat-value mono" id="stat-waiting-departure">0</span>
+              </div>
+            </div>
+            <div class="stat-card accent-green">
+              <div class="stat-icon">═</div>
+              <div>
+                <span class="stat-label">Runways (A/O/R)</span>
+                <span class="stat-value mono" id="stat-runways">4 / 0 / 0</span>
+              </div>
+            </div>
+            <div class="stat-card accent-red">
+              <div class="stat-icon">⚠</div>
+              <div>
+                <span class="stat-label">Emergencies</span>
+                <span class="stat-value mono" id="stat-emergencies">0</span>
+              </div>
+            </div>
+            <div class="stat-card accent-green">
+              <div class="stat-icon">🛡</div>
+              <div>
+                <span class="stat-label">Safety · Term <span id="stat-terminal">0/8</span></span>
+                <span class="stat-value mono" id="stat-safety-score">100%</span>
+              </div>
+            </div>
+          </div>
+
+          <!-- Simulation Control Bar -->
+          <div class="sim-control-bar">
+            <div class="sim-bar-left">
+              <span class="sim-bar-title">Simulation Control</span>
+              <button class="btn btn-primary btn-sm" id="btn-sim-start" title="Start Simulation Clock (Manual Tower)">▶ Start</button>
