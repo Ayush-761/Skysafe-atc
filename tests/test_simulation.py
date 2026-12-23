@@ -518,3 +518,103 @@ class TestFlaskAPI:
         assert state["stats"]["completed_landings"] >= 1
         assert state["stats"]["completed_departures"] >= 1
 
+    def test_medical_fuel_technical_alerts_and_controller_decisions(self, client) -> None:
+        engine = client.application.config["SIM_ENGINE"]
+        _clear_queues_and_runways(engine)
+        engine.set_settings(event_frequency="off", auto_spawn_enabled=False)
+        engine.start_auto()
+
+        engine.register_flight(
+            {
+                "flight_id": "MED100",
+                "airline": "TestAir",
+                "aircraft_type": "A320",
+                "direction": DIRECTION_ARRIVAL,
+                "status": STATUS_WAITING_LANDING,
+            }
+        )
+        engine.register_flight(
+            {
+                "flight_id": "NORM200",
+                "airline": "TestAir",
+                "aircraft_type": "A320",
+                "direction": DIRECTION_ARRIVAL,
+                "status": STATUS_WAITING_LANDING,
+            }
+        )
+        engine.register_flight(
+            {
+                "flight_id": "TECH300",
+                "airline": "TestAir",
+                "aircraft_type": "B737",
+                "direction": DIRECTION_DEPARTURE,
+                "status": STATUS_WAITING_DEPARTURE,
+            }
+        )
+
+        engine.trigger_event("MED100", "medical")
+        assert engine.flight_manager.get_flight("MED100").held_by_controller is True
+        engine.trigger_event("TECH300", "technical", category="Engine Fault", severity="HIGH")
+        assert engine.flight_manager.get_flight("TECH300").held_by_controller is True
+
+        # Unrelated NORM200 progresses to Landing while held aircraft stay held
+        engine.step(auto=True)
+        assert engine.flight_manager.get_flight("MED100").status == STATUS_WAITING_LANDING
+        assert engine.flight_manager.get_flight("TECH300").status == STATUS_WAITING_DEPARTURE
+        assert engine.flight_manager.get_flight("NORM200").status == STATUS_LANDING
+
+        # Controller decisions resume affected flights
+        engine.resolve_alert("MED100", "approve_priority_landing")
+        engine.step(auto=True)
+        assert engine.flight_manager.get_flight("MED100").status == STATUS_LANDING
+
+        engine.resolve_alert("TECH300", "resolve_fault")
+        engine.step(auto=True)
+        assert engine.flight_manager.get_flight("TECH300").status == STATUS_TAKING_OFF
+
+        # Fuel warning + Divert
+        engine.register_flight(
+            {
+                "flight_id": "FUEL400",
+                "airline": "TestAir",
+                "aircraft_type": "A320",
+                "direction": DIRECTION_ARRIVAL,
+                "status": STATUS_WAITING_LANDING,
+            }
+        )
+        engine.trigger_event("FUEL400", "fuel_warning")
+        assert engine.flight_manager.get_flight("FUEL400").priority == PRIORITY_LOW_FUEL
+        engine.resolve_alert("FUEL400", "divert")
+        assert engine.flight_manager.get_flight("FUEL400").status == "Diverted"
+
+    def test_auto_speed_and_alert_api_endpoints(self, client) -> None:
+        assert client.post("/api/sim/auto").status_code == 200
+        sp = client.post("/api/sim/speed", json={"multiplier": 5})
+        assert sp.status_code == 200
+        assert sp.get_json()["simulation"]["speed_multiplier"] == 5
+
+        trig = client.post(
+            "/api/events/trigger",
+            json={"flight_id": "SK104", "event_type": "medical"},
+        )
+        assert trig.status_code == 200
+        assert trig.get_json()["flight"]["alert_pending"] is True
+
+        dec = client.post(
+            "/api/emergencies/SK104/decide",
+            json={"decision": "approve_priority_landing"},
+        )
+        assert dec.status_code == 200
+        assert dec.get_json()["simulation"]["resolved_emergencies"] >= 1
+        assert client.post("/api/sim/stop").get_json()["simulation"]["auto_mode"] is False
+
+
+class TestContinuousMovementStateMachine:
+    def test_complete_arrival_phase_progression(self, engine: SimulationEngine) -> None:
+        from config import (
+            PHASE_AT_STAND,
+            PHASE_FINAL_APPROACH,
+            PHASE_HOLDING,
+            PHASE_INBOUND_APPROACH,
+            PHASE_LANDING_ROLL,
+            PHASE_OUTSIDE_RADAR,
