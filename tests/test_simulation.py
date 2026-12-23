@@ -978,3 +978,262 @@ class TestSection12FinalFixes:
         engine.start_auto()
         assert (ac.x, ac.y, ac.waypoint_index, ac.segment_progress) == (px, py, pwi, psp)
 
+
+class TestEnhancementRegressions:
+    """Regression suite verifying all 18 SkySafe ATC enhancement requirements."""
+
+    def test_architecture_8_stands_4_runways_and_no_double_stand(self) -> None:
+        from config import PHASE_AT_STAND, PHASE_TAXI_TO_STAND, STAND_POSITIONS, TERMINAL_CAPACITY
+
+        assert len(STAND_POSITIONS) == 8
+        assert TERMINAL_CAPACITY == 8
+        assert len(RUNWAY_IDS) == 4
+
+        engine = SimulationEngine()
+        _clear_queues_and_runways(engine)
+        occupied = engine._occupied_stands()
+        # Fill all 8 stands with 8 arrivals
+        for idx, stand in enumerate(STAND_POSITIONS):
+            fid = f"STND{idx}"
+            if engine.flight_manager.registry.get_flight(fid) is None:
+                engine.register_flight(
+                    {
+                        "flight_id": fid,
+                        "airline": "StandAir",
+                        "aircraft_type": "A320",
+                        "direction": DIRECTION_ARRIVAL,
+                        "status": STATUS_LANDED_AT_STAND,
+                        "position": stand,
+                        "movement_phase": PHASE_AT_STAND,
+                    }
+                )
+        # Ensure _occupied_stands tracks all 8 unique stands and never exceeds 8
+        assert engine._terminal_flight_count() <= 8
+        # Verify no two aircraft share the same stand
+        stand_holders: dict[str, list[str]] = {}
+        for f in engine.flight_manager.list_all():
+            if f.position in STAND_POSITIONS and f.movement_phase in (PHASE_AT_STAND, PHASE_TAXI_TO_STAND):
+                stand_holders.setdefault(f.position, []).append(f.flight_id)
+        for stand_id, holders in stand_holders.items():
+            assert len(holders) == 1, f"Multiple aircraft at {stand_id}: {holders}"
+
+    def test_dijkstra_from_queue_and_greedy_nearest_stand(self) -> None:
+        from config import STAND_POSITIONS
+        engine = SimulationEngine()
+        path, dist = engine.airport_graph.dijkstra("DEP-Q-1", "HOLD-SHORT-27L")
+        assert path[0] == "DEP-Q-1"
+        assert path[-1] == "HOLD-SHORT-27L"
+        assert dist > 0
+
+        ov_path, ov_dist = engine.airport_graph.dijkstra("DEP-OVERFLOW-1", "HOLD-SHORT-09L")
+        assert ov_path[0] == "DEP-OVERFLOW-1"
+        assert ov_path[-1] == "HOLD-SHORT-09L"
+        assert ov_dist > 0
+
+        # Greedy nearest stand picks the available stand with minimum Dijkstra distance
+        occupied = {"STAND-1", "STAND-2"}
+        best, best_path, best_dist = engine.airport_graph.find_nearest_stand(
+            "TWY-A-E", list(STAND_POSITIONS), occupied
+        )
+        assert best not in occupied
+        assert best_path[0] == "TWY-A-E" and best_path[-1] == best
+        for cand in STAND_POSITIONS:
+            if cand not in occupied:
+                _, d = engine.airport_graph.dijkstra("TWY-A-E", cand)
+                assert best_dist <= d
+
+    def test_emergency_speed_override_and_multi_emergency_restore(self) -> None:
+        from config import EMERGENCY_TECHNICAL, PHASE_HOLDING
+        engine = SimulationEngine()
+        _clear_queues_and_runways(engine)
+        engine.set_settings(event_frequency="off", auto_spawn_enabled=False)
+        engine.set_speed(5)
+        assert engine.speed_multiplier == 5
+
+        engine.register_flight(
+            {
+                "flight_id": "EMG1",
+                "airline": "EmgAir",
+                "aircraft_type": "A320",
+                "direction": DIRECTION_ARRIVAL,
+                "status": STATUS_WAITING_LANDING,
+                "position": "HOLD-NORTH",
+                "movement_phase": PHASE_HOLDING,
+            }
+        )
+        engine.register_flight(
+            {
+                "flight_id": "EMG2",
+                "airline": "EmgAir",
+                "aircraft_type": "B737",
+                "direction": DIRECTION_ARRIVAL,
+                "status": STATUS_WAITING_LANDING,
+                "position": "HOLD-SOUTH",
+                "movement_phase": PHASE_HOLDING,
+            }
+        )
+
+        engine.declare_emergency("EMG1", EMERGENCY_MEDICAL)
+        assert engine.emergency_speed_override is True
+        assert engine.saved_speed_multiplier == 5
+        assert engine.speed_multiplier == 1
+
+        # Second concurrent emergency must NOT overwrite saved 5x with 1x
+        engine.declare_emergency("EMG2", EMERGENCY_TECHNICAL)
+        assert engine.saved_speed_multiplier == 5
+        assert engine.speed_multiplier == 1
+
+        # Resolving only EMG1 keeps 1x active because EMG2 is still actionable
+        engine.resolve_alert("EMG1", "DIVERT")
+        assert engine.emergency_speed_override is True
+        assert engine.speed_multiplier == 1
+
+        # Resolving EMG2 restores 5x
+        engine.resolve_alert("EMG2", "DIVERT")
+        assert engine.emergency_speed_override is False
+        assert engine.speed_multiplier == 5
+
+        # Critical low fuel never freezes airborne aircraft
+        engine.register_flight(
+            {
+                "flight_id": "FUEL99",
+                "airline": "FuelAir",
+                "aircraft_type": "A320",
+                "direction": DIRECTION_ARRIVAL,
+                "status": STATUS_WAITING_LANDING,
+                "position": "HOLD-NORTH",
+                "movement_phase": PHASE_HOLDING,
+                "fuel_pct": 12,
+            }
+        )
+        ac_fuel = engine.trigger_event("FUEL99", "low_fuel")
+        assert ac_fuel.held_by_controller is False
+
+    def test_supervisor_logging_and_safe_task_cancellation(self, client) -> None:
+        from config import PHASE_HOLDING, PHASE_QUEUED_FOR_DEPARTURE
+        engine = client.application.config["SIM_ENGINE"]
+        _clear_queues_and_runways(engine)
+        engine.set_settings(event_frequency="off", auto_spawn_enabled=False)
+
+        engine.register_flight(
+            {
+                "flight_id": "SUPD1",
+                "airline": "SupAir",
+                "aircraft_type": "A320",
+                "direction": DIRECTION_DEPARTURE,
+                "status": STATUS_WAITING_DEPARTURE,
+                "position": "DEP-Q-1",
+                "movement_phase": PHASE_QUEUED_FOR_DEPARTURE,
+            }
+        )
+        engine.enqueue_departure("SUPD1") if "SUPD1" not in engine.departure_manager.queue else None
+        engine.process_next_departure(runway_id="RWY-27L")
+
+        # Manual activity recorded
+        assert any(a["source"] == "MANUAL" and a["flight_id"] == "SUPD1" for a in engine.supervisor_activities)
+        active_tasks = [t for t in engine.supervisor_tasks if t["flight_id"] == "SUPD1" and t["status"] == "ACTIVE"]
+        assert len(active_tasks) == 1
+        task_id = active_tasks[0]["task_id"]
+
+        # Cancel while taxiing safely defers back to FIFO queue & releases runway
+        res = client.post(f"/api/supervisor/tasks/{task_id}/cancel")
+        assert res.status_code == 200
+        assert engine.runway_manager.get_runway("RWY-27L").is_available() is True
+        assert "SUPD1" in engine.departure_manager.queue
+
+        # Active runway ops cannot be cancelled
+        engine.register_flight(
+            {
+                "flight_id": "SUPA1",
+                "airline": "SupAir",
+                "aircraft_type": "A320",
+                "direction": DIRECTION_ARRIVAL,
+                "status": STATUS_WAITING_LANDING,
+                "position": "HOLD-NORTH",
+                "movement_phase": PHASE_HOLDING,
+            }
+        )
+        engine.assign_runway("SUPA1", runway_id="RWY-09L")
+        arr_task = [t for t in engine.supervisor_tasks if t["flight_id"] == "SUPA1" and t["status"] == "ACTIVE"][0]
+        fail_res = client.post(f"/api/supervisor/tasks/{arr_task['task_id']}/cancel")
+        assert fail_res.status_code == 400
+
+    def test_complete_landing_and_fifo_departure_cycles(self) -> None:
+        from config import PHASE_HOLDING, PHASE_QUEUED_FOR_DEPARTURE, STAND_POSITIONS
+        engine = SimulationEngine()
+        _clear_queues_and_runways(engine)
+        engine.set_settings(event_frequency="off", auto_spawn_enabled=False)
+        engine.start_auto()
+
+        # 1. Landing-to-parking cycle
+        engine.register_flight(
+            {
+                "flight_id": "CYCA1",
+                "airline": "CycleAir",
+                "aircraft_type": "A320",
+                "direction": DIRECTION_ARRIVAL,
+                "status": STATUS_WAITING_LANDING,
+                "position": "HOLD-NORTH",
+                "movement_phase": PHASE_HOLDING,
+            }
+        )
+        engine.assign_runway("CYCA1", runway_id="RWY-09L")
+        for _ in range(120):
+            engine.step(auto=True, dt=0.5)
+            ac = engine.flight_manager.get_flight("CYCA1")
+            if ac.status == STATUS_LANDED_AT_STAND:
+                break
+        assert engine.flight_manager.get_flight("CYCA1").status == STATUS_LANDED_AT_STAND
+        assert engine.flight_manager.get_flight("CYCA1").position in STAND_POSITIONS
+
+        # 2. Parking -> Pushback -> FIFO Queue -> Dijkstra -> Runway -> Takeoff cycle
+        ac_dep = engine.flight_manager.get_flight("CYCA1")
+        ac_dep.ready_at_sec = engine.sim_seconds  # trigger turnaround pushback
+        saw_fifo_queue = False
+        for _ in range(220):
+            engine.step(auto=True, dt=0.5)
+            if ac_dep.movement_phase == PHASE_QUEUED_FOR_DEPARTURE or ac_dep.flight_id in engine.departure_manager.queue:
+                saw_fifo_queue = True
+            if ac_dep.status == STATUS_DEPARTED:
+                break
+        assert saw_fifo_queue is True
+        assert ac_dep.status == STATUS_DEPARTED
+
+    def test_dsa_demo_endpoints_and_save_load(self, client, tmp_path) -> None:
+        engine = client.application.config["SIM_ENGINE"]
+        live_q_before = engine.departure_manager.queue.to_list()
+
+        # Sync + Queue + PQ + HashMap + Graph + BST + Stack demos
+        assert client.post("/api/dsa/demo", json={"op": "sync"}).status_code == 200
+        q_res = client.post("/api/dsa/demo", json={"dsa": "queue", "op": "enqueue", "flight_id": "DEMOQ1"})
+        assert q_res.status_code == 200
+        assert "DEMOQ1" in q_res.get_json()["after"]["items"]
+        # Live simulation queue untouched!
+        assert engine.departure_manager.queue.to_list() == live_q_before
+
+        pq_res = client.post("/api/dsa/demo", json={"dsa": "pq", "op": "push", "flight_id": "DEMOPQ", "priority": 1})
+        assert pq_res.status_code == 200
+
+        hm_ins = client.post("/api/dsa/demo", json={"dsa": "hashmap", "op": "insert", "flight_id": "DEMOHM"})
+        assert hm_ins.status_code == 200
+        hm_get = client.post("/api/dsa/demo", json={"dsa": "hashmap", "op": "search", "flight_id": "DEMOHM"})
+        assert hm_get.get_json()["trace"]["found"] is True
+
+        g_res = client.post("/api/dsa/demo", json={"dsa": "graph", "op": "dijkstra", "start": "DEP-Q-1", "target": "HOLD-SHORT-27L"})
+        assert g_res.status_code == 200
+        assert len(g_res.get_json()["trace"]["steps"]) >= 1
+        assert client.post("/api/dsa/demo", json={"dsa": "graph", "op": "bfs", "start": "DEP-Q-1", "target": "HOLD-SHORT-27L"}).status_code == 200
+        assert client.post("/api/dsa/demo", json={"dsa": "graph", "op": "dfs", "start": "DEP-Q-1", "target": "HOLD-SHORT-27L"}).status_code == 200
+
+        bst_res = client.post("/api/dsa/demo", json={"dsa": "bst", "op": "search", "scheduled_time": "14:00", "flight_id": "SK101"})
+        assert bst_res.status_code == 200
+        stk_res = client.post("/api/dsa/demo", json={"dsa": "stack", "op": "push", "action": "DemoOp"})
+        assert stk_res.status_code == 200
+
+        # Save & Load preserve airport state + speed override
+        engine.set_speed(2)
+        assert client.post("/api/sim/save").status_code == 200
+        engine.set_speed(1)
+        assert client.post("/api/sim/load").status_code == 200
+        assert engine.speed_multiplier == 2
+        assert len(engine.runway_manager.list_runways()) == 4
