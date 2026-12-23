@@ -378,3 +378,143 @@ class TestSimulationWorkflows:
 
 
 # ---------------------------------------------------------------------------
+# Flask API & Error Handling Tests
+# ---------------------------------------------------------------------------
+
+
+class TestFlaskAPI:
+    def test_dashboard_and_initial_state(self, client) -> None:
+        resp_html = client.get("/")
+        assert resp_html.status_code == 200
+        assert b"SKYSAFE" in resp_html.data
+
+        resp_state = client.get("/api/state")
+        assert resp_state.status_code == 200
+        data = resp_state.get_json()
+        assert data["airport"]["code"] == "KSKY"
+        assert len(data["runways"]) == 4
+        assert len(data["flights"]) >= 8
+        assert "dsa_viz" in data
+        assert "bfs_sample" in data["dsa_viz"]["airport_graph"]
+        assert "reachable_count" in data["dsa_viz"]["airport_graph"]
+
+    def test_api_lifecycle_search_save_load_and_undo(self, client) -> None:
+        # Register new arrival
+        reg_resp = client.post(
+            "/api/flights/register",
+            json={
+                "flight_id": "API777",
+                "airline": "ApiAir",
+                "aircraft_type": "A321",
+                "direction": DIRECTION_ARRIVAL,
+                "status": STATUS_SCHEDULED,
+            },
+        )
+        assert reg_resp.status_code == 201
+        assert reg_resp.get_json()["flight"]["flight_id"] == "API777"
+
+        # Search via HashMap prefix
+        search_resp = client.get("/api/flights/search?q=api")
+        assert search_resp.status_code == 200
+        search_data = search_resp.get_json()
+        assert search_data["count"] == 1
+        assert search_data["results"][0]["flight_id"] == "API777"
+
+        # Request landing & declare emergency
+        assert client.post("/api/flights/API777/request_landing").status_code == 200
+        emerg_resp = client.post(
+            "/api/flights/API777/emergency",
+            json={"category": EMERGENCY_MEDICAL},
+        )
+        assert emerg_resp.status_code == 200
+        assert emerg_resp.get_json()["flight"]["priority"] == PRIORITY_EMERGENCY
+
+        # Advance API777 from INBOUND_APPROACH into HOLDING
+        for _ in range(25):
+            st = client.get("/api/state").get_json()
+            f_api = next(f for f in st["flights"] if f["flight_id"] == "API777")
+            if f_api["movement_phase"] == "HOLDING":
+                break
+            client.post("/api/sim/step", json={"auto": True, "dt": 1.0})
+
+        # Process next landing -> API777 (priority 1)
+        proc_resp = client.post("/api/landing/process_next", json={})
+        assert proc_resp.status_code == 200
+        proc_data = proc_resp.get_json()
+        assert proc_data["flight"]["flight_id"] == "API777"
+        runway_id = proc_data["runway"]["runway_id"]
+
+        # Release runway completes the operation
+        rel_resp = client.post(f"/api/runways/{runway_id}/release")
+        assert rel_resp.status_code == 200
+        assert rel_resp.get_json()["runway"]["status"] == RUNWAY_AVAILABLE
+
+        # Save, undo, and load via API
+        assert client.post("/api/sim/save").status_code == 200
+        assert client.post("/api/sim/undo").status_code == 200
+        load_resp = client.post("/api/sim/load")
+        assert load_resp.status_code == 200
+        assert load_resp.get_json()["airport"]["code"] == "KSKY"
+
+        # Delete flight
+        del_resp = client.delete("/api/flights/API777")
+        assert del_resp.status_code == 200
+        assert del_resp.get_json()["removed"]["flight_id"] == "API777"
+
+    def test_sim_controls(self, client) -> None:
+        assert client.post("/api/sim/start").get_json()["simulation"]["running"] is True
+        step_data = client.post("/api/sim/step").get_json()
+        assert step_data["simulation"]["tick"] == 1
+        assert client.post("/api/sim/pause").get_json()["simulation"]["running"] is False
+        reset_data = client.post("/api/sim/reset").get_json()
+        assert reset_data["simulation"]["tick"] == 0
+        assert reset_data["simulation"]["running"] is False
+
+    def test_invalid_operations_return_400_and_404(self, client) -> None:
+        # 404 on unknown flight / runway
+        assert client.get("/api/flights/search?q=ZZZ999").get_json()["count"] == 0
+        assert client.post("/api/flights/NOPE999/request_landing").status_code == 404
+        assert client.delete("/api/flights/NOPE999").status_code == 404
+        assert client.post("/api/runways/RWY-NONE/toggle_close").status_code == 404
+
+        # 400 on duplicate registration
+        dup_payload = {
+            "flight_id": "DUP101",
+            "airline": "DupAir",
+            "aircraft_type": "A320",
+            "direction": DIRECTION_ARRIVAL,
+            "status": STATUS_SCHEDULED,
+        }
+        assert client.post("/api/flights/register", json=dup_payload).status_code == 201
+        assert client.post("/api/flights/register", json=dup_payload).status_code == 400
+
+        # 400 on wrong direction queue operation (Arrival -> enqueue_departure)
+        assert client.post("/api/flights/DUP101/enqueue_departure").status_code == 400
+
+        # 400 on queue bypass (Scheduled arrival -> assign_runway)
+        assert client.post("/api/flights/DUP101/assign_runway", json={"runway_id": "RWY-09L"}).status_code == 400
+
+        # 400 on completing an operation for a Scheduled flight
+        assert client.post("/api/flights/DUP101/complete_operation").status_code == 400
+
+        # Drain landing queue and verify empty queue returns 400
+        while client.post("/api/landing/process_next", json={}).status_code == 200:
+            for rid in RUNWAY_IDS:
+                client.post(f"/api/runways/{rid}/release")
+        assert client.post("/api/landing/process_next", json={}).status_code == 400
+
+    def test_auto_simulation_lifecycle_and_spawning(self, client) -> None:
+        engine = client.application.config["SIM_ENGINE"]
+        engine.set_settings(event_frequency="off", auto_spawn_enabled=True)
+        engine.start_auto()
+        assert engine.auto_mode is True
+        assert engine.running is True
+
+        initial_total = engine.flight_manager.registry.size()
+        for _ in range(30):
+            state = engine.step(auto=True, dt=1.5)
+
+        assert engine.flight_manager.registry.size() > initial_total
+        assert state["stats"]["completed_landings"] >= 1
+        assert state["stats"]["completed_departures"] >= 1
+
