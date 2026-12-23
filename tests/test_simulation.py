@@ -618,3 +618,178 @@ class TestContinuousMovementStateMachine:
             PHASE_INBOUND_APPROACH,
             PHASE_LANDING_ROLL,
             PHASE_OUTSIDE_RADAR,
+            PHASE_RUNWAY_EXIT,
+            PHASE_TAXI_TO_STAND,
+        )
+
+        _clear_queues_and_runways(engine)
+        engine.set_settings(event_frequency="off", auto_spawn_enabled=False)
+        engine.register_flight(
+            {
+                "flight_id": "ARR-FULL",
+                "airline": "FlowAir",
+                "aircraft_type": "A320",
+                "direction": DIRECTION_ARRIVAL,
+                "status": STATUS_SCHEDULED,
+                "movement_phase": PHASE_OUTSIDE_RADAR,
+            }
+        )
+        seen_phases: list[str] = [
+            engine.flight_manager.get_flight("ARR-FULL").movement_phase
+        ]
+        engine.request_landing("ARR-FULL")
+        seen_phases.append(engine.flight_manager.get_flight("ARR-FULL").movement_phase)
+
+        engine.start_auto()
+        for _ in range(150):
+            engine.step(auto=True, dt=0.5)
+            ph = engine.flight_manager.get_flight("ARR-FULL").movement_phase
+            if ph != seen_phases[-1]:
+                seen_phases.append(ph)
+            if ph == PHASE_AT_STAND:
+                break
+
+        expected = [
+            PHASE_OUTSIDE_RADAR,
+            PHASE_INBOUND_APPROACH,
+            PHASE_HOLDING,
+            PHASE_FINAL_APPROACH,
+            PHASE_LANDING_ROLL,
+            PHASE_RUNWAY_EXIT,
+            PHASE_TAXI_TO_STAND,
+            PHASE_AT_STAND,
+        ]
+        assert seen_phases == expected
+
+    def test_complete_departure_phase_progression_and_no_stale_taxi_coords(
+        self, engine: SimulationEngine
+    ) -> None:
+        from config import (
+            PHASE_AT_STAND,
+            PHASE_CLIMB_OUT,
+            PHASE_HOLDING_SHORT,
+            PHASE_LINE_UP,
+            PHASE_OUTSIDE_RADAR,
+            PHASE_PUSHBACK,
+            PHASE_QUEUED_FOR_DEPARTURE,
+            PHASE_TAKEOFF_ROLL,
+            PHASE_TAXI_TO_QUEUE,
+            PHASE_TAXI_TO_RUNWAY,
+        )
+
+        _clear_queues_and_runways(engine)
+        engine.set_settings(event_frequency="off", auto_spawn_enabled=False)
+        engine.register_flight(
+            {
+                "flight_id": "DEP-FULL",
+                "airline": "FlowAir",
+                "aircraft_type": "B737",
+                "direction": DIRECTION_DEPARTURE,
+                "status": STATUS_LANDED_AT_STAND,
+                "position": "STAND-2",
+                "movement_phase": PHASE_AT_STAND,
+                "taxi_coords": [[999, 999]],  # stale arrival taxi coords
+            }
+        )
+        seen_phases: list[str] = [
+            engine.flight_manager.get_flight("DEP-FULL").movement_phase
+        ]
+        engine.enqueue_departure("DEP-FULL")
+        ac = engine.flight_manager.get_flight("DEP-FULL")
+        assert ac.taxi_coords == []
+        seen_phases.append(ac.movement_phase)
+
+        engine.start_auto()
+        for _ in range(200):
+            engine.step(auto=True, dt=0.5)
+            ph = engine.flight_manager.get_flight("DEP-FULL").movement_phase
+            if ph != seen_phases[-1]:
+                seen_phases.append(ph)
+            if ph == PHASE_OUTSIDE_RADAR:
+                break
+
+        expected = [
+            PHASE_AT_STAND,
+            PHASE_PUSHBACK,
+            PHASE_TAXI_TO_QUEUE,
+            PHASE_QUEUED_FOR_DEPARTURE,
+            PHASE_TAXI_TO_RUNWAY,
+            PHASE_HOLDING_SHORT,
+            PHASE_LINE_UP,
+            PHASE_TAKEOFF_ROLL,
+            PHASE_CLIMB_OUT,
+            PHASE_OUTSIDE_RADAR,
+        ]
+        assert seen_phases == expected
+
+    def test_unique_dep_queue_slots_match_fifo_order(
+        self, engine: SimulationEngine
+    ) -> None:
+        from config import DEP_QUEUE_SLOTS, PHASE_QUEUED_FOR_DEPARTURE
+
+        _clear_queues_and_runways(engine)
+        for i in range(1, 5):
+            engine.register_flight(
+                {
+                    "flight_id": f"QDEP{i}",
+                    "airline": "QueueAir",
+                    "aircraft_type": "A320",
+                    "direction": DIRECTION_DEPARTURE,
+                    "status": STATUS_WAITING_DEPARTURE,
+                    "position": DEP_QUEUE_SLOTS[i - 1],
+                    "movement_phase": PHASE_QUEUED_FOR_DEPARTURE,
+                }
+            )
+        positions = [
+            engine.flight_manager.get_flight(f"QDEP{i}").position
+            for i in range(1, 5)
+        ]
+        assert len(set(positions)) == 4
+        assert positions == DEP_QUEUE_SLOTS[:4]
+
+    def test_speed_scaling_hold_resume_and_read_only_state_poll(
+        self, engine: SimulationEngine
+    ) -> None:
+        import math
+
+        _clear_queues_and_runways(engine)
+        engine.set_settings(event_frequency="off", auto_spawn_enabled=False)
+        engine.register_flight(
+            {
+                "flight_id": "SPD1",
+                "airline": "SpeedAir",
+                "aircraft_type": "A320",
+                "direction": DIRECTION_ARRIVAL,
+                "status": STATUS_SCHEDULED,
+            }
+        )
+        engine.request_landing("SPD1")
+        ac = engine.flight_manager.get_flight("SPD1")
+        x0, y0 = ac.x, ac.y
+
+        # 1x step
+        engine.set_speed(1)
+        engine.step(auto=True, dt=0.4)
+        d1 = math.hypot(ac.x - x0, ac.y - y0)
+        assert d1 > 0
+
+        # Polling get_state() must NOT reset or mutate aircraft position/route
+        rid_before = ac.route_id
+        x_poll, y_poll = ac.x, ac.y
+        s1 = engine.get_state()
+        f_poll = next(f for f in s1["flights"] if f["flight_id"] == "SPD1")
+        assert (f_poll["x"], f_poll["y"], f_poll["route_id"]) == (x_poll, y_poll, rid_before)
+
+        # 5x speed scales distance by ~5x compared to 1x
+        x1, y1 = ac.x, ac.y
+        engine.set_speed(5)
+        engine.step(auto=True, dt=0.4)
+        d5 = math.hypot(ac.x - x1, ac.y - y1)
+        assert d5 > d1 * 3.0
+
+        # Hold freezes exact (x, y); resume continues from that exact (x, y)
+        engine.hold_flight("SPD1")
+        xh, yh = ac.x, ac.y
+        engine.step(auto=True, dt=0.4)
+        assert (ac.x, ac.y) == (xh, yh)
+
