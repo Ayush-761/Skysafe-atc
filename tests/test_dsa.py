@@ -343,3 +343,123 @@ class TestUndoStack:
         assert [item["action"] for item in viz["items"]] == ["A4", "A3", "A2"]
 
         assert st.pop()["action"] == "A4"
+        assert st.pop()["action"] == "A3"
+        assert st.pop()["action"] == "A2"
+        assert st.is_empty() is True
+
+        st.push("A5", 5, "14:00:50", {"tick": 5})
+        st.clear()
+        assert st.is_empty() is True
+
+
+# ---------------------------------------------------------------------------
+# AirportGraph (BFS, DFS, Dijkstra)
+# ---------------------------------------------------------------------------
+
+
+class TestAirportGraph:
+    def test_dijkstra_bfs_and_dfs(self) -> None:
+        g = AirportGraph(POSITIONS)
+
+        path, dist = g.dijkstra("RWY-09L-END", "STAND-6")
+        assert path[0] == "RWY-09L-END"
+        assert path[-1] == "STAND-6"
+        assert dist > 0
+
+        bfs_path = g.bfs_route("RWY-09L-END", "STAND-6")
+        assert bfs_path[0] == "RWY-09L-END"
+        assert bfs_path[-1] == "STAND-6"
+        assert len(bfs_path) == 8
+
+        assert g.bfs_route("RWY-09L-END", "RWY-09L-END") == ["RWY-09L-END"]
+        assert g.bfs_route("MISSING", "STAND-6") == []
+
+        reachable = g.dfs_reachable("TWY-A1") if "TWY-A1" in g.adj else g.dfs_reachable("TWY-A-1")
+        assert "STAND-1" in reachable
+        assert "STAND-8" in reachable
+        assert "TWY-B-8" in reachable
+        assert g.dfs_reachable("MISSING") == []
+
+        viz = g.get_viz_data(last_route={"path": path, "distance": dist})
+        assert viz["bfs_sample"] == bfs_path
+        assert viz["reachable_count"] == len(reachable)
+        assert "adjacency_matrix" in viz
+        assert len(viz["adjacency_matrix"]["nodes"]) == viz["node_count"]
+        assert "edge_list" in viz and len(viz["edge_list"]) == viz["edge_count"]
+
+    def test_dijkstra_all_stands_and_queue_slots_to_all_runways(self) -> None:
+        from config import DEP_QUEUE_SLOTS, RUNWAY_EXIT_NODE, RUNWAY_HOLD_SHORT, RUNWAY_IDS, STAND_POSITIONS
+
+        g = AirportGraph(POSITIONS)
+
+        for origin in [*STAND_POSITIONS, *DEP_QUEUE_SLOTS]:
+            for rid in RUNWAY_IDS:
+                hold_node = RUNWAY_HOLD_SHORT[rid]
+                p_hold, d_hold = g.dijkstra(origin, hold_node)
+                assert p_hold[0] == origin and p_hold[-1] == hold_node and d_hold > 0
+
+                start_node = f"{rid}-START"
+                p_start, d_start = g.dijkstra(origin, start_node)
+                assert p_start[0] == origin and p_start[-1] == start_node and d_start > 0
+
+        for rid in RUNWAY_IDS:
+            for exit_node in (f"{rid}-END", RUNWAY_EXIT_NODE[rid]):
+                for stand in STAND_POSITIONS:
+                    p_stand, d_stand = g.dijkstra(exit_node, stand)
+                    assert p_stand[0] == exit_node and p_stand[-1] == stand and d_stand > 0
+
+
+# ---------------------------------------------------------------------------
+# ScheduleBST (Binary Search Tree)
+# ---------------------------------------------------------------------------
+
+
+class TestScheduleBST:
+    def test_insert_search_inorder_range_and_delete(self) -> None:
+        bst = ScheduleBST()
+        bst.insert("14:20", "SKY200", "SkySafe", "Arrival", "Scheduled")
+        bst.insert("14:05", "SKY100", "SkySafe", "Arrival", "Waiting Landing")
+        bst.insert("14:20", "SKY201", "SkySafe", "Departure", "Scheduled")
+        bst.insert("14:45", "SKY300", "SkySafe", "Departure", "Waiting Departure")
+
+        assert bst.size() == 4
+        inorder = bst.inorder()
+        assert [(n["scheduled_time"], n["flight_id"]) for n in inorder] == [
+            ("14:05", "SKY100"),
+            ("14:20", "SKY200"),
+            ("14:20", "SKY201"),
+            ("14:45", "SKY300"),
+        ]
+
+        # Exact search and search_by_time
+        hit = bst.search("14:20", "sky200")
+        assert hit is not None and hit["flight_id"] == "SKY200"
+        assert bst.search("14:20", "NOPE") is None
+
+        at_1420 = bst.search_by_time("14:20")
+        assert [n["flight_id"] for n in at_1420] == ["SKY200", "SKY201"]
+
+        # Range query
+        ranged = bst.range_query("14:05", "14:20")
+        assert [n["flight_id"] for n in ranged] == ["SKY100", "SKY200", "SKY201"]
+
+        # Pre-order, Post-order, and get_viz_data
+        preorder = bst.preorder()
+        postorder = bst.postorder()
+        assert preorder[0]["flight_id"] == "SKY200"
+        assert postorder[-1]["flight_id"] == "SKY200"
+        viz = bst.get_viz_data()
+        assert viz["preorder"] == preorder
+        assert viz["postorder"] == postorder
+
+        # update_record deletes old key when scheduled_time changes
+        bst.update_record("14:05", "14:55", "SKY100", "SkySafe", "Arrival", "Landing")
+        assert bst.search("14:05", "SKY100") is None
+        updated = bst.search("14:55", "SKY100")
+        assert updated is not None and updated["status"] == "Landing"
+
+        # Delete root / two-children node
+        assert bst.delete("14:20", "SKY200") is True
+        assert bst.delete("14:20", "NOPE") is False
+        assert bst.size() == 3
+        assert bst.search("14:20", "SKY200") is None
