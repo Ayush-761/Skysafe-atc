@@ -223,3 +223,123 @@ class TestLandingPriorityQueue:
 
 
 class TestFlightRegistry:
+    def _make_aircraft(
+        self,
+        flight_id: str = "SKY101",
+        direction: str = DIRECTION_ARRIVAL,
+        status: str = STATUS_SCHEDULED,
+    ) -> Aircraft:
+        return Aircraft(
+            flight_id=flight_id,
+            airline="SkySafe Air",
+            aircraft_type="A320",
+            direction=direction,
+            scheduled_time="10:00",
+            status=status,
+        )
+
+    def test_add_get_and_normalization(self) -> None:
+        reg = FlightRegistry()
+        ac = self._make_aircraft("  sky101 ")
+        reg.add_flight(ac)
+
+        assert reg.size() == 1
+        assert len(reg) == 1
+        assert "sky101" in reg
+        assert 123 not in reg  # type: ignore[operator]
+
+        fetched = reg.get_flight("SKY101")
+        assert fetched is not None
+        assert fetched.flight_id == "SKY101"
+        assert reg.get_flight("sky101") is fetched
+        assert reg.get_flight("MISSING") is None
+
+    def test_duplicate_or_empty_flight_id_raises(self) -> None:
+        reg = FlightRegistry()
+        reg.add_flight(self._make_aircraft("SKY101"))
+
+        with pytest.raises(ValueError, match="already registered"):
+            reg.add_flight(self._make_aircraft("sky101"))
+
+        with pytest.raises(ValueError, match="cannot be empty"):
+            reg.add_flight(self._make_aircraft("   "))
+
+    def test_update_status_and_position(self) -> None:
+        reg = FlightRegistry()
+        reg.add_flight(self._make_aircraft("SKY202"))
+
+        updated = reg.update_status(
+            "sky202",
+            STATUS_LANDING,
+            position="RWY-09L-START",
+            assigned_runway="RWY-09L",
+            priority=PRIORITY_EMERGENCY,
+        )
+        assert updated.status == STATUS_LANDING
+        assert updated.position == "RWY-09L-START"
+        assert (updated.x, updated.y) == tuple(float(c) for c in POSITIONS["RWY-09L-START"])
+        assert updated.assigned_runway == "RWY-09L"
+        assert updated.priority == PRIORITY_EMERGENCY
+
+        with pytest.raises(KeyError):
+            reg.update_status("UNKNOWN", STATUS_WAITING_LANDING)
+
+    def test_remove_search_and_viz_data(self) -> None:
+        reg = FlightRegistry()
+        reg.add_flight(self._make_aircraft("SKY101", DIRECTION_ARRIVAL))
+        reg.add_flight(self._make_aircraft("SKY202", DIRECTION_DEPARTURE))
+        reg.add_flight(self._make_aircraft("UAL404", DIRECTION_ARRIVAL))
+
+        matches = reg.search_by_prefix("sky")
+        assert [ac.flight_id for ac in matches] == ["SKY101", "SKY202"]
+        assert len(reg.search_by_prefix("")) == 3
+        assert reg.search_by_prefix("ZZZ") == []
+
+        viz = reg.get_viz_data(num_buckets=16)
+        assert viz["size"] == 3
+        assert viz["num_buckets"] == 16
+        assert set(viz["keys"]) == {"SKY101", "SKY202", "UAL404"}
+        assert len(viz["buckets"]) == 16
+        assert len(viz["entries"]) == 3
+        for entry in viz["entries"]:
+            assert 0 <= entry["bucket"] < 16
+        assert "educational_chaining_demo" in viz
+        assert viz["educational_chaining_demo"]["num_buckets"] == 8
+
+        removed = reg.remove_flight("SKY202")
+        assert removed is not None and removed.flight_id == "SKY202"
+        assert reg.remove_flight("SKY202") is None
+        assert reg.size() == 2
+
+        reg.clear()
+        assert reg.size() == 0
+        assert reg.list_all() == []
+
+
+# ---------------------------------------------------------------------------
+# UndoStack (LIFO Stack)
+# ---------------------------------------------------------------------------
+
+
+class TestUndoStack:
+    def test_push_pop_peek_and_capacity(self) -> None:
+        st = UndoStack(max_size=3)
+        assert st.is_empty() is True
+        assert st.pop() is None
+        assert st.peek() is None
+
+        st.push("A1", 1, "14:00:10", {"tick": 1})
+        st.push("A2", 2, "14:00:20", {"tick": 2})
+        st.push("A3", 3, "14:00:30", {"tick": 3})
+        st.push("A4", 4, "14:00:40", {"tick": 4})
+
+        # Bounded deque(maxlen=3) evicted A1
+        assert st.size() == 3
+        assert len(st) == 3
+        assert st.peek()["action"] == "A4"
+
+        viz = st.get_viz_data()
+        assert viz["top"] == "A4"
+        assert [item["action"] for item in viz["items"]] == ["A4", "A3", "A2"]
+
+        assert st.pop()["action"] == "A4"
