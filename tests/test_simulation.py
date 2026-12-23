@@ -208,3 +208,173 @@ class TestSimulationWorkflows:
                 "direction": DIRECTION_ARRIVAL,
                 "status": STATUS_SCHEDULED,
             }
+        )
+        engine.register_flight(
+            {
+                "flight_id": "DEP_STAND",
+                "airline": "TestAir",
+                "aircraft_type": "A320",
+                "direction": DIRECTION_DEPARTURE,
+                "status": STATUS_LANDED_AT_STAND,
+            }
+        )
+        # Queue bypass must be blocked
+        with pytest.raises(ValueError, match="Waiting Landing"):
+            engine.assign_runway("ARR_SCHED", runway_id="RWY-09L")
+        with pytest.raises(ValueError, match="Waiting Departure"):
+            engine.assign_runway("DEP_STAND", runway_id="RWY-09L")
+
+        engine.register_flight(
+            {
+                "flight_id": "ARR1",
+                "airline": "TestAir",
+                "aircraft_type": "A320",
+                "direction": DIRECTION_ARRIVAL,
+                "status": STATUS_WAITING_LANDING,
+            }
+        )
+        engine.register_flight(
+            {
+                "flight_id": "ARR2",
+                "airline": "TestAir",
+                "aircraft_type": "A320",
+                "direction": DIRECTION_ARRIVAL,
+                "status": STATUS_WAITING_LANDING,
+            }
+        )
+        engine.register_flight(
+            {
+                "flight_id": "ARR3",
+                "airline": "TestAir",
+                "aircraft_type": "A320",
+                "direction": DIRECTION_ARRIVAL,
+                "status": STATUS_WAITING_LANDING,
+            }
+        )
+
+        # Occupy RWY-09L with ARR1
+        _, rwy1 = engine.process_next_landing(runway_id="RWY-09L")
+        assert rwy1.runway_id == "RWY-09L"
+
+        # Assigning ARR2 to occupied RWY-09L must fail
+        with pytest.raises(ValueError, match="occupied"):
+            engine.assign_runway("ARR2", runway_id="RWY-09L")
+
+        # Closing an occupied runway must fail
+        with pytest.raises(ValueError, match="occupied"):
+            engine.toggle_runway_close("RWY-09L")
+
+        # Close all remaining available runways (RWY-09R, RWY-27L, RWY-27R)
+        for rid in ("RWY-09R", "RWY-27L", "RWY-27R"):
+            closed_rwy = engine.toggle_runway_close(rid)
+            assert closed_rwy.status == RUNWAY_CLOSED
+
+        # Now no runways are available -> processing ARR3 must fail
+        with pytest.raises(ValueError, match="No available runway"):
+            engine.process_next_landing()
+
+        # Reopen RWY-27R -> ARR2 (preserved in queue after failed assign_runway) lands first!
+        reopened = engine.toggle_runway_close("RWY-27R")
+        assert reopened.status == RUNWAY_AVAILABLE
+        ac2, rwy2 = engine.process_next_landing()
+        assert ac2.flight_id == "ARR2"
+        assert rwy2.runway_id == "RWY-27R"
+
+    def test_terminal_capacity_blocks_complete_and_manual_release(
+        self, engine: SimulationEngine
+    ) -> None:
+        _clear_queues_and_runways(engine)
+
+        # Fill terminal to TERMINAL_CAPACITY (8/8)
+        for i in range(1, TERMINAL_CAPACITY + 1):
+            engine.register_flight(
+                {
+                    "flight_id": f"TERM{i}",
+                    "airline": "TestAir",
+                    "aircraft_type": "A320",
+                    "direction": DIRECTION_DEPARTURE,
+                    "status": STATUS_LANDED_AT_STAND,
+                    "position": f"STAND-{i}",
+                }
+            )
+
+        # Land a 9th flight onto RWY-09L
+        engine.register_flight(
+            {
+                "flight_id": "OVER9",
+                "airline": "TestAir",
+                "aircraft_type": "A320",
+                "direction": DIRECTION_ARRIVAL,
+                "status": STATUS_WAITING_LANDING,
+            }
+        )
+        engine.process_next_landing(runway_id="RWY-09L")
+
+        # Both complete_operation and manual release_runway must be blocked
+        with pytest.raises(ValueError, match="Terminal full"):
+            engine.complete_operation("OVER9")
+        with pytest.raises(ValueError, match="Terminal full"):
+            engine.release_runway("RWY-09L")
+
+    def test_cyclic_flight_scheduling_and_undo(self, engine: SimulationEngine) -> None:
+        _clear_queues_and_runways(engine)
+
+        # 1. Arrival lands -> turnaround -> Departure
+        engine.register_flight(
+            {
+                "flight_id": "CYC101",
+                "airline": "CycleAir",
+                "aircraft_type": "A320",
+                "direction": DIRECTION_ARRIVAL,
+                "status": STATUS_WAITING_LANDING,
+            }
+        )
+        engine.process_next_landing(runway_id="RWY-09L")
+        landed = engine.complete_operation("CYC101")
+        assert landed.status == STATUS_LANDED_AT_STAND
+        assert landed.direction == DIRECTION_ARRIVAL
+        assert landed.ready_at_sec is not None
+
+        # Manual step (+1800s) exceeds 30s turnaround -> transitions to Departure
+        engine.step(auto=False)
+        turned = engine.flight_manager.get_flight("CYC101")
+        assert turned.status == STATUS_LANDED_AT_STAND
+        assert turned.direction == DIRECTION_DEPARTURE
+
+        # 2. Enqueue departure, take off, depart, then advance past return delay
+        engine.enqueue_departure("CYC101")
+        engine.process_next_departure(runway_id="RWY-27L")
+        departed = engine.complete_operation("CYC101")
+        assert departed.status == STATUS_DEPARTED
+        assert departed.ready_at_sec is not None
+
+        # Advance sim_seconds to just before ready_at_sec, then step()
+        engine.sim_seconds = departed.ready_at_sec
+        engine.step(auto=False)
+        returned = engine.flight_manager.get_flight("CYC101")
+        assert returned.status == STATUS_SCHEDULED
+        assert returned.direction == DIRECTION_ARRIVAL
+
+        # 3. Undo reverts the step back to Departed
+        engine.undo()
+        reverted = engine.flight_manager.get_flight("CYC101")
+        assert reverted.status == STATUS_DEPARTED
+
+    def test_save_and_load_state(self, engine: SimulationEngine, tmp_path) -> None:
+        save_file = str(tmp_path / "state_save.json")
+
+        with pytest.raises(ValueError, match="No saved state file"):
+            engine.load_state(save_file)
+
+        engine.step(auto=False)
+        saved_tick = engine.tick
+        engine.save_state(save_file)
+
+        engine.step(auto=False)
+        assert engine.tick == saved_tick + 1
+
+        loaded = engine.load_state(save_file)
+        assert loaded["simulation"]["tick"] == saved_tick
+
+
+# ---------------------------------------------------------------------------
