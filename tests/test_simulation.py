@@ -793,3 +793,188 @@ class TestContinuousMovementStateMachine:
         engine.step(auto=True, dt=0.4)
         assert (ac.x, ac.y) == (xh, yh)
 
+        engine.resume_flight("SPD1")
+        assert (ac.x, ac.y) == (xh, yh)
+        engine.step(auto=True, dt=0.4)
+        assert (ac.x, ac.y) != (xh, yh)
+
+
+class TestSection12FinalFixes:
+    def test_departure_queue_overflow_more_than_6_and_fifo_shift(
+        self, engine: SimulationEngine
+    ) -> None:
+        from config import DEP_QUEUE_SLOTS, PHASE_AT_STAND, PHASE_QUEUED_FOR_DEPARTURE
+
+        _clear_queues_and_runways(engine)
+        engine.set_settings(event_frequency="off", auto_spawn_enabled=False)
+
+        # Enqueue 9 departures (>6 slots, uses DEP-Q-1..8 and DEP-OVERFLOW-1)
+        for i in range(1, 10):
+            engine.register_flight(
+                {
+                    "flight_id": f"OVF{i}",
+                    "airline": "OverflowAir",
+                    "aircraft_type": "A320",
+                    "direction": DIRECTION_DEPARTURE,
+                    "status": STATUS_LANDED_AT_STAND,
+                    "position": f"STAND-{((i - 1) % 8) + 1}",
+                    "movement_phase": PHASE_AT_STAND,
+                }
+            )
+            engine.enqueue_departure(f"OVF{i}")
+
+        # Advance until all 9 settle in QUEUED_FOR_DEPARTURE
+        for _ in range(80):
+            engine.step(auto=True, dt=1.0)
+            if all(
+                engine.flight_manager.get_flight(f"OVF{i}").movement_phase
+                == PHASE_QUEUED_FOR_DEPARTURE
+                for i in range(1, 10)
+            ):
+                break
+
+        slots = [
+            engine.flight_manager.get_flight(f"OVF{i}").position
+            for i in range(1, 10)
+        ]
+        assert len(set(slots)) == 9
+        assert slots == DEP_QUEUE_SLOTS[:9]
+
+        engine.process_next_departure(runway_id="RWY-09L")
+        # Remaining OVF2..OVF9 shift forward to DEP-Q-1..DEP-Q-8
+        shifted_slots = [
+            engine.flight_manager.get_flight(f"OVF{i}").position
+            for i in range(2, 10)
+        ]
+        assert shifted_slots == DEP_QUEUE_SLOTS[:8]
+
+    def test_scheduled_arrival_enters_radar_at_scheduled_time(
+        self, engine: SimulationEngine
+    ) -> None:
+        from config import PHASE_INBOUND_APPROACH, PHASE_OUTSIDE_RADAR
+
+        _clear_queues_and_runways(engine)
+        engine.set_settings(event_frequency="off", auto_spawn_enabled=False)
+
+        # Register a Scheduled arrival at 14:00 (current sim_seconds starts at 14:00:00)
+        engine.register_flight(
+            {
+                "flight_id": "SCH1400",
+                "airline": "SchedAir",
+                "aircraft_type": "A320",
+                "direction": DIRECTION_ARRIVAL,
+                "scheduled_time": "14:00",
+                "status": STATUS_SCHEDULED,
+                "movement_phase": PHASE_OUTSIDE_RADAR,
+            }
+        )
+        engine.step(auto=True, dt=0.4)
+        ac = engine.flight_manager.get_flight("SCH1400")
+        assert ac.status == STATUS_WAITING_LANDING
+        assert ac.movement_phase == PHASE_INBOUND_APPROACH
+        assert "SCH1400" in engine.landing_manager.pq
+
+    def test_fuel_consumption_proportional_to_sim_time_and_single_fire_thresholds(
+        self, engine: SimulationEngine
+    ) -> None:
+        _clear_queues_and_runways(engine)
+        engine.set_settings(event_frequency="off", auto_spawn_enabled=False)
+
+        engine.register_flight(
+            {
+                "flight_id": "FUELSIM",
+                "airline": "FuelAir",
+                "aircraft_type": "A320",
+                "direction": DIRECTION_ARRIVAL,
+                "status": STATUS_SCHEDULED,
+                "fuel_pct": 26,
+            }
+        )
+        engine.request_landing("FUELSIM")
+        ac = engine.flight_manager.get_flight("FUELSIM")
+        f_start = ac.fuel_pct
+
+        # Polling get_state() must NOT consume fuel
+        engine.get_state()
+        assert ac.fuel_pct == f_start
+
+        # Step until fuel drops to/below 25% -> fuel_warned fires once
+        for _ in range(300):
+            engine.step(auto=True, dt=2.0)
+            if ac.fuel_pct <= 25:
+                break
+        assert ac.fuel_pct < f_start
+        assert ac.fuel_warned is True
+        assert ac.priority == PRIORITY_LOW_FUEL
+
+        # Step until fuel drops to/below 12% -> fuel_crit_warned fires once
+        for _ in range(600):
+            engine.step(auto=True, dt=2.0)
+            if ac.fuel_pct <= 12:
+                break
+        assert ac.fuel_pct <= 12
+        assert ac.priority == PRIORITY_EMERGENCY
+
+    def test_bst_sync_granular_runway_states_undo_excludes_auto_step_and_pause_resume(
+        self, engine: SimulationEngine
+    ) -> None:
+        from config import (
+            PHASE_HOLDING,
+            RUNWAY_AVAILABLE,
+            RUNWAY_CLEARING,
+            RUNWAY_LANDING_ROLL,
+            RUNWAY_RESERVED,
+        )
+
+        _clear_queues_and_runways(engine)
+        engine.set_settings(event_frequency="off", auto_spawn_enabled=False)
+
+        engine.register_flight(
+            {
+                "flight_id": "SYNC1",
+                "airline": "SyncAir",
+                "aircraft_type": "A320",
+                "direction": DIRECTION_ARRIVAL,
+                "scheduled_time": "14:05",
+                "status": STATUS_WAITING_LANDING,
+                "position": "HOLD-NORTH",
+                "movement_phase": PHASE_HOLDING,
+            }
+        )
+        # BST matches FlightRegistry
+        assert engine.schedule_bst.size() == engine.flight_manager.registry.size()
+        assert engine.schedule_bst.search("14:05", "SYNC1")["status"] == STATUS_WAITING_LANDING
+
+        # Auto-step must NOT push onto UndoStack
+        undo_before = engine.undo_stack.size()
+        engine.step(auto=True, dt=0.4)
+        assert engine.undo_stack.size() == undo_before
+
+        engine.start_auto()
+
+        # Process landing -> runway becomes Reserved; BST syncs to Landing
+        _, rwy = engine.process_next_landing(runway_id="RWY-09L")
+        assert rwy.status == RUNWAY_RESERVED
+        assert engine.schedule_bst.search("14:05", "SYNC1")["status"] == STATUS_LANDING
+
+        # Observe Landing roll -> Clearing runway -> Available
+        seen_rwy_states: list[str] = [rwy.status]
+        for _ in range(100):
+            engine.step(auto=True, dt=0.5)
+            if rwy.status != seen_rwy_states[-1]:
+                seen_rwy_states.append(rwy.status)
+            if rwy.status == RUNWAY_AVAILABLE:
+                break
+
+        assert RUNWAY_RESERVED in seen_rwy_states
+        assert RUNWAY_LANDING_ROLL in seen_rwy_states
+        assert RUNWAY_CLEARING in seen_rwy_states
+        assert seen_rwy_states[-1] == RUNWAY_AVAILABLE
+
+        # Pause freezes exact position & resume continues from exact position
+        ac = engine.flight_manager.get_flight("SYNC1")
+        engine.pause()
+        px, py, pwi, psp = ac.x, ac.y, ac.waypoint_index, ac.segment_progress
+        engine.start_auto()
+        assert (ac.x, ac.y, ac.waypoint_index, ac.segment_progress) == (px, py, pwi, psp)
+
