@@ -178,3 +178,79 @@ DSA proj/
    - `POST /api/sim/step` advances `segment_progress` and `waypoint_index` by `dt * speed_multiplier` (`1x`, `2x`, `5x`), while `static/js/radar.js` performs smooth 60fps `requestAnimationFrame` interpolation between polls without inventing routes or resetting on `/api/state` refreshes.
 
 4. **Chronological BST (`ScheduleBST`):**
+   - Orders nodes by `(scheduled_time, flight_id)` so `inorder()` yields all flights sorted chronologically, `search(scheduled_time, flight_id)` and `search_by_time(scheduled_time)` locate scheduled flights, and `range_query(start_time, end_time)` prunes subtrees outside the requested time window.
+
+---
+
+## 6. Setup & Running Instructions (Windows)
+
+### Prerequisites
+- **Python 3.11+** installed and available on `PATH`.
+
+### Setup & Launch (PowerShell)
+1. **Navigate to the project directory (`d:\DSA proj`):**
+   ```powershell
+   cd "d:\DSA proj"
+   ```
+2. **Create and activate a virtual environment:**
+   ```powershell
+   python -m venv venv
+   .\venv\Scripts\Activate.ps1
+   ```
+3. **Install dependencies:**
+   ```powershell
+   pip install -r requirements.txt
+   ```
+4. **Start the Flask server:**
+   ```powershell
+   python app.py
+   ```
+5. **Open the simulator:**
+   Visit **`http://127.0.0.1:5000`** in your browser.
+
+---
+
+## 7. Demo Walkthrough
+
+1. **Inspect Initial State:** On launch, `SkySafe International (KSKY)` loads 8 seed flights across 4 runways (`RWY-09L`, `RWY-09R`, `RWY-27L`, `RWY-27R`) and 8 stands (`STAND-1..8`).
+2. **Process Priority Landing & Emergency:** Open the **Landing Queue** or **Emergency Management** panel, declare an emergency (`Medical` / `Technical` / `Low Fuel`) on a waiting arrival, and watch it jump to the front of the Min-Heap in the **DSA Visualization Lab** before clicking **Process Next Landing**.
+3. **Observe Dijkstra Taxiway Routing:** Complete the landing operation; the aircraft automatically routes via `AirportGraph.find_nearest_stand` to the closest free stand.
+4. **Process FIFO Departures & Turnaround:** Process the **Departure Queue** in strict FIFO order, or turn around a `Landed/At Stand` aircraft into a new departure.
+5. **Test Undo & Save/Load:** Click **Undo** (`POST /api/sim/undo`) to pop the last snapshot from `UndoStack`, or use **Save** (`POST /api/sim/save`) and **Load** (`POST /api/sim/load`) in the topbar to persist and restore `data/state_save.json`.
+6. **Explore the DSA Visualization Lab:** Switch to the **DSA Visualization Lab** sidebar view to inspect all 6 live data structures, test **Search Time (`HH:MM`)** on `ScheduleBST`, and view `AirportGraph` BFS minimum-hop routes and DFS connectivity counts.
+
+---
+
+## 8. Automated Test Results
+
+Running `python -m pytest -v` executes **41 automated tests**, with **41/41 passing** (verified in `0.81s`):
+
+- **[tests/test_dsa.py](file:///d:/DSA%20proj/tests/test_dsa.py) — 19/19 passed:**
+  - `AirportQueue` FIFO ordering, `remove`, `clear`, and `get_viz_data`.
+  - `LandingPriorityQueue` min-heap priority ordering, EDF `deadline_tick` tie-breaking, $O(\log n)$ lazy-deletion `update_priority`, `remove`, and Heap Tree `parent_index` / `left_child` / `right_child` snapshot metadata.
+  - `FlightRegistry` HashMap CRUD, duplicate/empty validation, case-insensitive prefix search, 16-bucket visualization, and 8-bucket `educational_chaining_demo`.
+  - `UndoStack` LIFO `push`/`pop`/`peek` and bounded `max_size` behavior.
+  - `AirportGraph` `bfs_route`, `dfs_reachable`, `dijkstra` shortest path, `adjacency_matrix`, `edge_list`, and `find_nearest_stand` across all `STAND-1..8`, `DEP-Q-1..8`, `DEP-OVERFLOW-1..4`, `HOLD-SHORT-*`, and `RWY-*-END/EXIT` nodes.
+  - `ScheduleBST` `insert`, `search`, `search_by_time`, `inorder`, `preorder`, `postorder`, `range_query`, `update_record`, and `delete`.
+
+- **[tests/test_simulation.py](file:///d:/DSA%20proj/tests/test_simulation.py) — 28/28 passed (Total 47/47 tests):**
+  - Departure queue overflow (`>6` and `>8` aircraft) with unique `DEP-Q-1..8` / `DEP-OVERFLOW-1..4` slots and FIFO forward shifting.
+  - Scheduled arrivals entering radar automatically at `scheduled_time` into `INBOUND_APPROACH`.
+  - Fuel consumption proportional to simulated time (`dt_sim_sec`) with single-fire `25%` Warning and `12%` Critical alerts, plus `event_frequency` (`off`/`low`/`medium`/`high`) and deterministic `trigger_event()`.
+  - `ScheduleBST` synchronization matching `FlightRegistry` across every status/direction/time transition.
+  - Granular runway lifecycle (`Reserved` → `Aircraft taxiing towards runway` / `Holding short` → `Lining up` → `Takeoff roll` / `Landing roll` → `Clearing runway` → `Available`) and separated Available / Occupied / Reserved metrics.
+  - Auto Supervisor decision feed (`AUTO` and `MANUAL`), safe task cancellation (`POST /api/supervisor/tasks/<task_id>/cancel`), and Emergency `1x` Speed Override with automatic restoration only when all actionable emergencies resolve.
+  - Complete Arrival (`HOLDING` → `AT_STAND`) and Departure (`AT_STAND` → `PUSHBACK` → `DEP-Q-*` → `Dijkstra` → `HOLDING_SHORT` → `TAKEOFF_ROLL` → `CLIMB_OUT` → `DEPARTED`) cycles, interactive DSA Visualization Lab sandbox APIs (`POST /api/dsa/demo`), `1x`/`2x`/`5x` speed scaling, pause/resume exact `(x, y)` preservation, `UndoStack` excluding `step(auto=True)`, terminal capacity (`8/8` strict 1-aircraft-per-stand tracking), cyclic turnaround, JSON `save_state`/`load_state`, and Flask `test_client` endpoints (`200`/`201`/`400`/`404`).
+
+---
+
+## 9. Conclusion & Future Scope
+
+### Conclusion
+SKYSAFE ATC demonstrates how pairing domain constraints with appropriate data structures produces a clean, predictable, and verifiable simulation. Every core tower operation—from $O(1)$ flight lookup and FIFO departure fairness to $O(\log n)$ emergency heap preemption, $O((V+E)\log V)$ taxiway routing, chronological BST queries, and $O(1)$ undo recovery—is directly observable in both the live radar and the DSA Visualization Lab.
+
+### Future Scope
+- **Dynamic Multi-Agent Ground Collision Avoidance:** Add time-windowed edge reservation on `AirportGraph` taxiways so multiple taxiing aircraft never occupy the same taxiway segment simultaneously.
+- **Weather & Wind-Shift Automation:** Dynamically close/reopen runway headings based on simulated crosswinds and visibility.
+- **WebSocket Real-Time Sync:** Replace polling with Flask-SocketIO push updates for multi-controller collaboration.
+- **Persistent Analytics Database:** Record historical wait times, emergency response times, and runway utilization in SQLite for post-simulation reporting.
