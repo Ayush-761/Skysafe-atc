@@ -93,3 +93,88 @@ flowchart TB
 ```
 
 ### Directory Structure
+
+```text
+DSA proj/
+├── app.py                      # Flask application factory & REST API endpoints
+├── config.py                   # Airport constants, priorities, statuses, SVG coordinates
+├── requirements.txt            # Python dependencies (Flask>=3.0, pytest>=8.0)
+├── README.md                   # Academic documentation
+├── data/
+│   ├── airport.json            # KSKY layout (4 runways, taxiways, terminal, 8 stands)
+│   ├── flights.json            # Clean seed flights for deterministic reset
+│   └── state_save.json         # Saved simulation snapshot (created by Save State)
+├── models/
+│   ├── __init__.py
+│   ├── aircraft.py             # Aircraft dataclass with SVG coordinates & serialization
+│   └── runway.py               # Runway dataclass with availability/assignment methods
+├── dsa/
+│   ├── __init__.py
+│   ├── queue_ds.py             # AirportQueue (FIFO Queue via collections.deque)
+│   ├── priority_queue.py       # LandingPriorityQueue (Min-Heap via heapq + lazy deletion)
+│   ├── flight_registry.py      # FlightRegistry (HashMap via Python dict)
+│   ├── stack_ds.py             # UndoStack (Bounded LIFO Stack via collections.deque)
+│   ├── graph_ds.py             # AirportGraph (Weighted Graph: Dijkstra, BFS, DFS)
+│   └── bst_ds.py               # ScheduleBST (Binary Search Tree for schedule queries)
+├── services/
+│   ├── __init__.py
+│   ├── flight_manager.py       # Flight CRUD, validation, and status updates
+│   ├── runway_manager.py       # Runway allocation, release, and closure rules
+│   ├── landing_manager.py      # Priority landing queue orchestration & emergencies
+│   ├── departure_manager.py    # FIFO departure queue orchestration
+│   └── simulation.py           # Central SimulationEngine, clock ticks, undo, save/load
+├── templates/
+│   └── index.html              # Single-page ATC Tower & DSA Visualization Lab UI
+├── static/
+│   ├── css/
+│   │   └── style.css           # Dark ATC radar theme & responsive layout
+│   └── js/
+│       ├── radar.js            # SVG airport rendering & aircraft movement
+│       └── app.js              # API client, state polling, and DSA Lab renderers
+├── docs/
+│   ├── DSA_Viva_Guide.md         # Comprehensive DSA Viva & Technical Reference Guide (42 Q&As)
+│   └── DSA_Viva_Guide.docx       # Formatted Word document version of the Viva Guide
+└── tests/
+    ├── __init__.py
+    ├── test_dsa.py             # 19 unit tests for all 6 DSA modules
+    └── test_simulation.py      # 22 integration & Flask API tests
+```
+
+---
+
+## 5. Complete DSA Mapping, Algorithms & Time Complexity
+
+### 5.1 Data Structures & Algorithms Mapping Table
+
+| Data Structure | Implementation & File | Role in SKYSAFE ATC | Core Algorithms / Operations | Avg Time Complexity | Worst Time Complexity |
+| :--- | :--- | :--- | :--- | :---: | :---: |
+| **FIFO Queue** | `AirportQueue` (`collections.deque`) in [dsa/queue_ds.py](file:///d:/DSA%20proj/dsa/queue_ds.py) | Fair takeoff ordering for departing aircraft | `enqueue`, `dequeue`, `peek`, `remove` | `enqueue`/`dequeue`/`peek`: $O(1)$<br>`remove`: $O(n)$ | `enqueue`/`dequeue`/`peek`: $O(1)$<br>`remove`: $O(n)$ |
+| **Priority Queue + Binary Min-Heap** | `LandingPriorityQueue` (`heapq` + `_active` dict) in [dsa/priority_queue.py](file:///d:/DSA%20proj/dsa/priority_queue.py) | **Priority Queue** (ADT) implemented with a **Binary Min-Heap** (`heapq`) for urgency & EDF emergency landing | `push`, `pop`, `peek`, `update_priority` (lazy deletion), `remove` | `push`/`pop`/`update_priority`: $O(\log n)$<br>`peek`: $O(1)$ | `push`/`pop`: $O(\log n)$<br>Compaction: $O(n)$ amortized $O(\log n)$ |
+| **HashMap (Dictionary)** | `FlightRegistry` (`dict[str, Aircraft]`) in [dsa/flight_registry.py](file:///d:/DSA%20proj/dsa/flight_registry.py) | Instantaneous flight record storage, lookup, and 16-bucket hash visualization | `add_flight`, `get_flight`, `update_status`, `remove_flight`, `search_by_prefix` | CRUD: $O(1)$<br>`search_by_prefix`: $O(n \log n)$ | CRUD: $O(n)$ (hash collision)<br>`search_by_prefix`: $O(n \log n)$ |
+| **LIFO Stack** | `UndoStack` (`collections.deque(maxlen=25)`) in [dsa/stack_ds.py](file:///d:/DSA%20proj/dsa/stack_ds.py) | Reversible controller action history (`Undo`) | `push`, `pop`, `peek` | $O(1)$ | $O(1)$ |
+| **Weighted Graph** | `AirportGraph` (adjacency list) in [dsa/graph_ds.py](file:///d:/DSA%20proj/dsa/graph_ds.py) | Airport taxiway network routing & reachability analysis | `dijkstra` (shortest distance), `bfs_route` (min-hop), `dfs_reachable` (traversal), `find_nearest_stand` | `bfs`/`dfs`: $O(V + E)$<br>`dijkstra`: $O((V + E) \log V)$ | `bfs`/`dfs`: $O(V + E)$<br>`dijkstra`: $O((V + E) \log V)$ |
+| **Binary Search Tree (BST)** | `ScheduleBST` (recursive node tree) in [dsa/bst_ds.py](file:///d:/DSA%20proj/dsa/bst_ds.py) | Chronological flight schedule indexing by `(scheduled_time, flight_id)` | `insert`, `search`, `search_by_time`, `inorder`, `range_query`, `delete` | `insert`/`search`/`delete`: $O(\log n)$<br>`inorder`: $O(n)$ | `insert`/`search`/`delete`: $O(n)$ (skewed)<br>`inorder`: $O(n)$ |
+
+### 5.2 Key Algorithm Explanations
+
+1. **Priority Queue & Min-Heap Relationship (`LandingPriorityQueue`):**
+   - **Priority Queue** is the abstract data type (ADT) defining "highest urgency out first," while **Binary Min-Heap** (`heapq`) is the concrete data structure implementing it.
+   - Each heap element is a 4-tuple: `(priority, deadline_key, seq_counter, flight_id)`.
+   - Lower `priority` wins (`1 = Emergency` < `2 = Low Fuel` < `3 = Normal`). Ties at `priority = 1` are broken by **Earliest-Deadline-First (`deadline_key`)**, and remaining ties use `seq_counter` (FIFO).
+   - **`update_priority` in $O(\log n)$ via Lazy Deletion:** Instead of linearly scanning or rebuilding the heap on every emergency escalation, `update_priority` updates `self._active[flight_id]` and pushes a new tuple via `heapq.heappush`. Stale entries are skipped lazily in `_discard_stale()` during `pop()`/`peek()`, and the heap is compacted only when `len(self._heap) > 2 * len(self._active) + 8`.
+
+2. **HashMap Average-Case vs. Worst-Case Complexity (`FlightRegistry`):**
+   - Python's `dict` uses open addressing with pseudo-random probing. Under normal hash distribution and dynamic resizing, `get_flight`, `add_flight`, and `update_status` run in **$O(1)$ average time**.
+   - In the theoretical worst case where keys collide heavily, probing degrades to **$O(n)$**. For educational visualization, `get_viz_data(num_buckets=16)` computes `hash(fid) % 16` to display bucket distribution.
+
+3. **Graph Algorithms & Unified Airport Geometry (`AirportGraph`):**
+   - **Unified 54-Node / 54-Edge Network:** Models 4 runways (`RWY-09L`, `RWY-09R`, `RWY-27L`, `RWY-27R`) with hold-short nodes (`HOLD-SHORT-*`) and exits (`RWY-09L-EXIT`, `RWY-27R-EXIT`), North/South taxiway spines (`TWY-A-W/1..8/E`, `TWY-B-W/1..8/E`), 12 physical departure staging slots (`DEP-Q-1..8`, `DEP-OVERFLOW-1..4`), and 8 non-overlapping stands (`STAND-1..8` at `y=328`, `TERMINAL-A` at `y=274..298`). Exports `adjacency`, `adjacency_matrix` (`{nodes, matrix}`), and `edge_list`.
+   - **Dijkstra's Algorithm:** Uses a min-heap over cumulative Euclidean edge weights to find the shortest taxiway path from runway exits to the nearest free parking stand (`find_nearest_stand`), and from stands/departure slots to hold-short/runway thresholds.
+   - **BFS (`bfs_route`):** Uses `collections.deque` to find the minimum-hop path between any two airport nodes in $O(V + E)$ time.
+   - **DFS (`dfs_reachable`):** Traverses connected taxiway/stand nodes in $O(V + E)$ time to verify ground network connectivity.
+
+4. **Continuous Movement State Machine (`SimulationEngine` + `radar.js`):**
+   - The backend owns all kinematics (`x`, `y`, `heading`, `movement_phase`, `route_waypoints`, `waypoint_index`, `segment_progress`, `speed_px_per_sec`, `route_id`, `held_by_controller`) across `INBOUND_CORRIDORS`, `FINAL_APPROACH_ROUTES`, `AirportGraph` taxiways, and `CLIMB_OUT_ROUTES`.
+   - `POST /api/sim/step` advances `segment_progress` and `waypoint_index` by `dt * speed_multiplier` (`1x`, `2x`, `5x`), while `static/js/radar.js` performs smooth 60fps `requestAnimationFrame` interpolation between polls without inventing routes or resetting on `/api/state` refreshes.
+
+4. **Chronological BST (`ScheduleBST`):**
